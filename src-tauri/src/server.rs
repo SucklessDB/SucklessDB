@@ -19,11 +19,11 @@ use crate::{
     error::{AppError, AppResult},
     secrets::Secrets,
     shared_types::{
-        catalog::{Catalog, ObjectRef},
+        catalog::{Catalog, ObjectRef, ValueKind},
         change::{CopyRequest, CopySummary, SchemaChange, TableChanges},
         connection::{ConnectionConfig, DatabaseType, ServerInfo},
         export::{ExportRequest, ExportSource},
-        rows::{QueryResult, RowPage, RowSelection},
+        rows::{QueryResult, ResultColumn, Row, RowPage, RowSelection},
     },
     tunnel::Tunnel,
 };
@@ -137,7 +137,9 @@ impl Server {
         let mut rows = conn.fetch(&sql).await?;
         let has_more = rows.len() > limit as usize;
         rows.truncate(limit as usize);
-        Ok(RowPage { columns: browse::columns(relation), rows, has_more, elapsed_ms: millis(started) })
+        let columns = browse::columns(relation);
+        spell_booleans(&columns, &mut rows);
+        Ok(RowPage { columns, rows, has_more, elapsed_ms: millis(started) })
     }
 
     /// `None` when counting takes too long.
@@ -192,7 +194,20 @@ impl Server {
     /// PostgreSQL undoes everything when one statement fails. MySQL commits each one as it goes.
     pub async fn apply_schema_change(&self, database: &str, change: &SchemaChange) -> AppResult<Arc<Catalog>> {
         let statements = self.plan_schema_change(database, change).await?;
-        self.lease(database, Lane::Browse).await?.transaction(&statements, |_, _| Ok(())).await?;
+        let replaced = match change {
+            SchemaChange::SaveObject { replaces: Some(object), .. } if self.dialect() == DatabaseType::MySQL => {
+                Some((object, self.definition(database, object).await?))
+            }
+            _ => None,
+        };
+        let applied = self.lease(database, Lane::Browse).await?.transaction(&statements, |_, _| Ok(())).await;
+        if let (Err(_), Some((object, original))) = (&applied, replaced) {
+            // MySQL has already dropped the old version, so it is put back.
+            if self.definition(database, object).await.is_err() {
+                self.lease(database, Lane::Browse).await?.execute(&original).await?;
+            }
+        }
+        applied?;
         self.reload_catalog(database).await
     }
 
@@ -301,7 +316,22 @@ async fn run_statement(conn: &mut Connection, sql: &str, limit: u32) -> AppResul
     let started = Instant::now();
     let total = conn.stream(sql, &mut kept).await?;
     let columns = described.filter(|d| d.len() == kept.columns.len()).unwrap_or(kept.columns);
-    Ok(QueryResult { columns, rows: kept.rows, total, elapsed_ms: millis(started) })
+    let mut rows = kept.rows;
+    spell_booleans(&columns, &mut rows);
+    Ok(QueryResult { columns, rows, total, elapsed_ms: millis(started) })
+}
+
+/// PostgreSQL prints `t`, but casts to text as `true`, which is what saving compares with.
+fn spell_booleans(columns: &[ResultColumn], rows: &mut [Row]) {
+    for (i, _) in columns.iter().enumerate().filter(|(_, c)| c.kind == ValueKind::Boolean) {
+        for cell in rows.iter_mut().filter_map(|row| row[i].as_mut()) {
+            match cell.as_str() {
+                "t" => *cell = "true".into(),
+                "f" => *cell = "false".into(),
+                _ => {}
+            }
+        }
+    }
 }
 
 async fn is_alive(slot: &mut Slot) -> bool {

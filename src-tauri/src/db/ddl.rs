@@ -62,7 +62,23 @@ pub fn statements(change: &SchemaChange, catalog: &Catalog, dialect: DatabaseTyp
             one(format!("{} drop {what} {}", alter(table), dialect.quote(name)))
         }
         SchemaChange::DropObject { object } => one(drop_object(object, dialect)),
+        SchemaChange::SaveObject { replaces, sql } => {
+            let sql = sql.trim().to_owned();
+            if sql.is_empty() {
+                return Err(AppError::invalid("There is nothing to save"));
+            }
+            Ok(match replaces {
+                Some(object) if !replaces_itself(&sql) => vec![drop_object(object, dialect), sql],
+                _ => vec![sql],
+            })
+        }
     }
+}
+
+/// `create or replace` needs no drop first.
+fn replaces_itself(sql: &str) -> bool {
+    let start: Vec<_> = sql.split_whitespace().take(3).map(str::to_lowercase).collect();
+    start == ["create", "or", "replace"]
 }
 
 /// PostgreSQL has no `show create table`, so it is put together from the catalog.

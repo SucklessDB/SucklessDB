@@ -1,4 +1,4 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use specta::Type;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -48,6 +48,7 @@ pub struct ConnectionConfig {
     #[serde(alias = "db_type")]
     pub db_type: DatabaseType,
     pub host: String,
+    #[serde(deserialize_with = "number_or_text")]
     pub port: u16,
     pub username: String,
     /// Database used to reach the server. May be empty.
@@ -57,6 +58,20 @@ pub struct ConnectionConfig {
     pub tls: TlsConfig,
     #[serde(default)]
     pub ssh: Option<SshConfig>,
+}
+
+/// Earlier versions saved the port as it was typed.
+fn number_or_text<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u16, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Port {
+        Number(u16),
+        Text(String),
+    }
+    match Port::deserialize(deserializer)? {
+        Port::Number(port) => Ok(port),
+        Port::Text(text) => text.trim().parse().map_err(serde::de::Error::custom),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]

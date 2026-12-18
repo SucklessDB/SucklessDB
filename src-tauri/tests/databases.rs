@@ -226,6 +226,19 @@ async fn saves_changes_or_nothing() {
         assert_eq!(rows[3][2], cell("12345678901234.5678"));
         assert_eq!(rows.len(), 31);
 
+        // What the grid showed has to be accepted as the old value, whatever the type.
+        let selection = RowSelection { relation: name(db_type, db, "orders"), filter: "id = 7".into(), sort: None };
+        let shown = server.rows(db, &selection, 0, 1).await.unwrap();
+        let cells = shown
+            .columns
+            .iter()
+            .zip(&shown.rows[0])
+            .filter(|(c, _)| !["id", "twice"].contains(&c.name.as_str()) && c.kind != ValueKind::Binary);
+        let same =
+            cells.map(|(c, value)| CellChange { column: c.name.clone(), old: value.clone(), new: value.clone() });
+        let unchanged = RowChange::Update { key: vec!["7".into()], cells: same.collect() };
+        server.apply_changes(db, &table(vec![unchanged])).await.unwrap();
+
         // A value that changed meanwhile: the first change must not survive either.
         let stale = table(vec![
             update("5", "note", cell("note 5"), cell("lost")),
@@ -316,6 +329,26 @@ async fn recovers_a_lost_connection() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the servers from compose.yaml"]
+async fn replaces_a_trigger_or_keeps_the_old_one() {
+    for db_type in [PostgreSQL, MySQL] {
+        let db = "sdb_replace";
+        let server = fixture(db_type, "replace").await;
+        let trigger = ObjectRef::Trigger { name: "orders_touch".into(), table: name(db_type, db, "orders") };
+        let original = server.definition(db, &trigger).await.unwrap();
+        let save = |sql: String| SchemaChange::SaveObject { replaces: Some(trigger.clone()), sql };
+
+        assert!(server.apply_schema_change(db, &save("create trigger nonsense".into())).await.is_err());
+        assert_eq!(server.definition(db, &trigger).await.unwrap(), original);
+
+        let changed = original.to_lowercase().replacen(" update ", " insert ", 1);
+        assert_ne!(changed, original.to_lowercase(), "{original}");
+        server.apply_schema_change(db, &save(changed)).await.unwrap();
+        assert!(server.definition(db, &trigger).await.unwrap().to_lowercase().contains(" insert "));
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the databases from compose.yaml"]
 async fn changes_the_structure() {
     for db_type in [PostgreSQL, MySQL] {
         let db = "sdb_structure";

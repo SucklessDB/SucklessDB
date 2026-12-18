@@ -11,7 +11,7 @@ use crate::{
 
 #[specta]
 #[command]
-pub fn list_connections(state: State<'_, AppState>) -> Vec<SavedConnection> {
+pub fn list_connections(state: State<'_, AppState>) -> AppResult<Vec<SavedConnection>> {
     state.connections.list()
 }
 

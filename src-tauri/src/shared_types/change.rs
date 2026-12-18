@@ -115,6 +115,11 @@ pub enum SchemaChange {
     DropObject {
         object: ObjectRef,
     },
+    /// A view, routine or trigger written as SQL: a new one, or a new version of `replaces`.
+    SaveObject {
+        replaces: Option<ObjectRef>,
+        sql: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]

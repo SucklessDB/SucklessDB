@@ -5,8 +5,13 @@
 
 
 export const commands = {
-async listConnections() : Promise<SavedConnection[]> {
-    return await TAURI_INVOKE("list_connections");
+async listConnections() : Promise<Result<SavedConnection[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("list_connections") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 },
 /**
  * Creates a connection when `id` is null. Returns its id.
@@ -363,7 +368,11 @@ export type RowSelection = { relation: ObjectName;
  */
 filter: string; sort: Sort | null }
 export type SavedConnection = { id: string; config: ConnectionConfig }
-export type SchemaChange = { kind: "createTable"; name: ObjectName; columns: ColumnSpec[]; primaryKey: string[]; foreignKeys: ForeignKeySpec[] } | { kind: "renameTable"; table: ObjectName; to: string } | { kind: "addColumn"; table: ObjectName; column: ColumnSpec } | { kind: "alterColumn"; table: ObjectName; name: string; column: ColumnSpec } | { kind: "dropColumn"; table: ObjectName; name: string } | { kind: "createIndex"; table: ObjectName; name: string; columns: string[]; unique: boolean } | { kind: "dropIndex"; table: ObjectName; name: string } | { kind: "addForeignKey"; table: ObjectName; key: ForeignKeySpec } | { kind: "dropForeignKey"; table: ObjectName; name: string } | { kind: "dropObject"; object: ObjectRef }
+export type SchemaChange = { kind: "createTable"; name: ObjectName; columns: ColumnSpec[]; primaryKey: string[]; foreignKeys: ForeignKeySpec[] } | { kind: "renameTable"; table: ObjectName; to: string } | { kind: "addColumn"; table: ObjectName; column: ColumnSpec } | { kind: "alterColumn"; table: ObjectName; name: string; column: ColumnSpec } | { kind: "dropColumn"; table: ObjectName; name: string } | { kind: "createIndex"; table: ObjectName; name: string; columns: string[]; unique: boolean } | { kind: "dropIndex"; table: ObjectName; name: string } | { kind: "addForeignKey"; table: ObjectName; key: ForeignKeySpec } | { kind: "dropForeignKey"; table: ObjectName; name: string } | { kind: "dropObject"; object: ObjectRef } | 
+/**
+ * A view, routine or trigger written as SQL: a new one, or a new version of `replaces`.
+ */
+{ kind: "saveObject"; replaces: ObjectRef | null; sql: string }
 /**
  * Secrets as typed in the form. `None` keeps what is already stored.
  */

@@ -31,7 +31,8 @@ pub fn get_builder<R: Runtime>() -> Builder<R> {
 /// Row counts fit a JavaScript number; values from tables are always text.
 pub fn export_bindings<R: Runtime>(builder: &Builder<R>) {
     let language = Typescript::default().bigint(BigIntExportBehavior::Number);
-    builder.export(language, "../tauri-bindings/bindings.ts").expect("failed to export TypeScript bindings");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../tauri-bindings/bindings.ts");
+    builder.export(language, path).expect("failed to export TypeScript bindings");
 }
 
 #[cfg(test)]

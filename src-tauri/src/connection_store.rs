@@ -10,29 +10,33 @@ use crate::{
 /// Saved connections in one JSON file, in the order they were added.
 pub struct ConnectionStore {
     path: PathBuf,
-    connections: Mutex<IndexMap<String, ConnectionConfig>>,
+    connections: Mutex<Connections>,
 }
 
+/// Or why the file could not be read. Nothing is written then, so whatever it holds can still be repaired.
+type Connections = AppResult<IndexMap<String, ConnectionConfig>>;
+
 impl ConnectionStore {
-    /// A file that cannot be read is an error, not an empty list: saving would overwrite it.
-    pub fn open(path: PathBuf) -> AppResult<Self> {
+    pub fn open(path: PathBuf) -> Self {
         let connections = match std::fs::read(&path) {
             Ok(json) => serde_json::from_slice(&json)
-                .map_err(|e| AppError::storage(format!("{} is damaged: {e}", path.display())))?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => IndexMap::new(),
-            Err(error) => return Err(AppError::storage(format!("Could not read {}: {error}", path.display()))),
+                .map_err(|e| AppError::storage(format!("{} is damaged: {e}", path.display()))),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(IndexMap::new()),
+            Err(error) => Err(AppError::storage(format!("Could not read {}: {error}", path.display()))),
         };
-        Ok(Self { path, connections: Mutex::new(connections) })
+        Self { path, connections: Mutex::new(connections) }
     }
 
-    pub fn list(&self) -> Vec<SavedConnection> {
+    pub fn list(&self) -> AppResult<Vec<SavedConnection>> {
         let saved =
             |(id, config): (&String, &ConnectionConfig)| SavedConnection { id: id.clone(), config: config.clone() };
-        self.lock().iter().map(saved).collect()
+        Ok(self.lock().as_ref().map_err(Clone::clone)?.iter().map(saved).collect())
     }
 
     pub fn get(&self, id: &str) -> AppResult<ConnectionConfig> {
-        self.lock().get(id).cloned().ok_or_else(|| AppError::invalid("This connection was deleted"))
+        let connections = self.lock();
+        let all = connections.as_ref().map_err(Clone::clone)?;
+        all.get(id).cloned().ok_or_else(|| AppError::invalid("This connection was deleted"))
     }
 
     pub fn put(&self, id: &str, config: ConnectionConfig) -> AppResult<()> {
@@ -50,7 +54,7 @@ impl ConnectionStore {
     /// Writes a new file next to the old one and swaps them, so a crash cannot leave half a file.
     fn change(&self, edit: impl FnOnce(&mut IndexMap<String, ConnectionConfig>)) -> AppResult<()> {
         let mut connections = self.lock();
-        let mut next = connections.clone();
+        let mut next = connections.clone()?;
         edit(&mut next);
         let write = || -> std::io::Result<()> {
             if let Some(folder) = self.path.parent() {
@@ -61,11 +65,11 @@ impl ConnectionStore {
             std::fs::rename(&temporary, &self.path)
         };
         write().map_err(|e| AppError::storage(format!("Could not save connections: {e}")))?;
-        *connections = next;
+        *connections = Ok(next);
         Ok(())
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, IndexMap<String, ConnectionConfig>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Connections> {
         self.connections.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
@@ -78,24 +82,26 @@ mod tests {
     fn reads_files_from_earlier_versions() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("connections.json");
-        let old = r#"{"b":{"name":"B","is_production":true,"db_type":"MySQL","host":"h","port":3306,
+        let old = r#"{"b":{"name":"B","is_production":true,"db_type":"MySQL","host":"h","port":"3306",
                            "username":"u","database_name":"d"}}"#;
         std::fs::write(&path, old).unwrap();
 
-        let store = ConnectionStore::open(path.clone()).unwrap();
+        let store = ConnectionStore::open(path.clone());
         let config = store.get("b").unwrap();
-        assert!(config.is_production && config.ssh.is_none());
+        assert!(config.is_production && config.ssh.is_none() && config.port == 3306);
 
         store.put("a", config.clone()).unwrap();
-        let ids: Vec<_> = ConnectionStore::open(path).unwrap().list().into_iter().map(|c| c.id).collect();
+        let ids: Vec<_> = ConnectionStore::open(path).list().unwrap().into_iter().map(|c| c.id).collect();
         assert_eq!(ids, ["b", "a"]);
     }
 
     #[test]
-    fn refuses_a_damaged_file() {
+    fn leaves_a_damaged_file_alone() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("connections.json");
         std::fs::write(&path, "{").unwrap();
-        assert!(ConnectionStore::open(path).is_err());
+        let store = ConnectionStore::open(path.clone());
+        assert!(store.list().is_err() && store.remove("a").is_err());
+        assert_eq!(std::fs::read(path).unwrap(), b"{");
     }
 }

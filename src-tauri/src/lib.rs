@@ -33,7 +33,7 @@ pub fn run() {
 
             let paths = app.path();
             app.manage(AppState {
-                connections: ConnectionStore::open(paths.app_data_dir()?.join("connections.json"))?,
+                connections: ConnectionStore::open(paths.app_data_dir()?.join("connections.json")),
                 secrets: Arc::new(Keychain { service: app.config().identifier.clone() }),
                 sessions: Sessions::default(),
                 known_hosts: paths.home_dir()?.join(".ssh/known_hosts"),
