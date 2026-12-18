@@ -1,35 +1,43 @@
-use tauri_specta::{Builder};
+use specta_typescript::{BigIntExportBehavior, Typescript};
+use tauri::Runtime;
+use tauri_specta::{collect_commands, Builder};
 
-#[cfg(debug_assertions)]
-use specta_typescript::Typescript;
+use crate::commands::{connections, export, query, rows, structure};
 
-use crate::shared_types::database_definition::{
-    DatabaseDefinitionBase,
-    DatabaseType
-};
+pub fn get_builder<R: Runtime>() -> Builder<R> {
+    Builder::<R>::new().commands(collect_commands![
+        connections::list_connections,
+        connections::save_connection,
+        connections::delete_connection,
+        connections::test_connection,
+        connections::connect,
+        connections::disconnect,
+        structure::load_catalog,
+        structure::object_definition,
+        structure::preview_schema_change,
+        structure::apply_schema_change,
+        rows::fetch_rows,
+        rows::count_rows,
+        rows::preview_changes,
+        rows::apply_changes,
+        rows::copy_rows,
+        query::run_query,
+        query::cancel_query,
+        export::export_text,
+        export::export_file,
+    ])
+}
 
-use crate::commands::{
-    secret,
-    connection
-};
+/// Row counts fit a JavaScript number; values from tables are always text.
+pub fn export_bindings<R: Runtime>(builder: &Builder<R>) {
+    let language = Typescript::default().bigint(BigIntExportBehavior::Number);
+    builder.export(language, "../tauri-bindings/bindings.ts").expect("failed to export TypeScript bindings");
+}
 
-use crate::constants::CONNECTIONS_FILE_NAME;
-
-pub fn get_builder() -> Builder<tauri::Wry> {
-    let builder = Builder::<tauri::Wry>::new()
-        .typ::<DatabaseDefinitionBase>()
-        .typ::<DatabaseType>()
-        .constant("CONNECTION_FILE_NAME", &CONNECTIONS_FILE_NAME)
-        .commands(tauri_specta::collect_commands![
-            secret::save_password,
-            secret::get_password,
-            connection::connect_to_db
-        ]);
-
-    #[cfg(debug_assertions)]
-    builder
-        .export(Typescript::default(), "../tauri-bindings/bindings.ts")
-        .expect("Failed to export typescript bindings");
-
-    builder
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn bindings_can_be_exported() {
+        super::export_bindings(&super::get_builder::<tauri::Wry>());
+    }
 }

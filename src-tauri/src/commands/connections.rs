@@ -1,0 +1,77 @@
+use specta::specta;
+use tauri::{command, State};
+
+use super::AppState;
+use crate::{
+    error::AppResult,
+    secrets::Secrets,
+    server::Server,
+    shared_types::connection::{ConnectionConfig, SavedConnection, SecretsInput, ServerInfo},
+};
+
+#[specta]
+#[command]
+pub fn list_connections(state: State<'_, AppState>) -> Vec<SavedConnection> {
+    state.connections.list()
+}
+
+/// Creates a connection when `id` is null. Returns its id.
+#[specta]
+#[command(async)]
+pub fn save_connection(
+    state: State<'_, AppState>,
+    id: Option<String>,
+    config: ConnectionConfig,
+    secrets: SecretsInput,
+) -> AppResult<String> {
+    let id = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    state.secrets.save(&id, &secrets)?;
+    state.connections.put(&id, config)?;
+    Ok(id)
+}
+
+#[specta]
+#[command]
+pub async fn delete_connection(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    state.sessions.remove(&id).await;
+    state.connections.remove(&id)?;
+    state.secrets.forget(&id)
+}
+
+/// Tries what is in the form. Secrets left out are taken from the saved connection `id`.
+#[specta]
+#[command]
+pub async fn test_connection(
+    state: State<'_, AppState>,
+    id: Option<String>,
+    config: ConnectionConfig,
+    secrets: SecretsInput,
+    trusted_host: Option<String>,
+) -> AppResult<ServerInfo> {
+    let stored = match id {
+        Some(id) => state.secrets.load(&id)?,
+        None => Secrets::default(),
+    };
+    let secrets = stored.with_input(secrets);
+    let (_, info) = Server::connect(config, secrets, state.known_hosts.clone(), trusted_host.as_deref()).await?;
+    Ok(info)
+}
+
+#[specta]
+#[command]
+pub async fn connect(state: State<'_, AppState>, id: String, trusted_host: Option<String>) -> AppResult<ServerInfo> {
+    if let Ok(server) = state.sessions.get(&id).await {
+        return server.databases().await;
+    }
+    let (config, secrets) = (state.connections.get(&id)?, state.secrets.load(&id)?);
+    let (server, info) = Server::connect(config, secrets, state.known_hosts.clone(), trusted_host.as_deref()).await?;
+    state.sessions.insert(id, server).await;
+    Ok(info)
+}
+
+#[specta]
+#[command]
+pub async fn disconnect(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    state.sessions.remove(&id).await;
+    Ok(())
+}
