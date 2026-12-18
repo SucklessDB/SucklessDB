@@ -1,0 +1,1184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SucklessDB prototype</title>
+<meta name="claude:search" content="Clickable prototype of a dark, keyboard-first desktop database client. Pick a connection, connect, browse tables, edit cells, switch between open databases, copy rows from one to another, run simple SQL and jump anywhere with a Cmd+K command palette. All data is made up. Similar to TablePlus or DBeaver with a Linear-style command bar.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@500&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<!-- Same versions as package.json. Layered so Tailwind utilities win over daisyUI, as in the app build. -->
+<style>@layer theme, base, daisy, components, utilities; @import url("https://cdn.jsdelivr.net/npm/daisyui@5.3.10/daisyui.css") layer(daisy);</style>
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.16/dist/index.global.js"></script>
+<!-- Theme: these variables go into the daisyui/theme block in src/styles.css -->
+<style>
+html:root,html:root[data-theme]{
+ color-scheme:dark;
+ --color-base-100:#0d100f;--color-base-200:#131716;--color-base-300:#1f2624;--color-base-content:#e7ece9;
+ --color-primary:#7df2b5;--color-primary-content:#06110d;
+ --color-secondary:#8fc2f0;--color-secondary-content:#071522;
+ --color-accent:#7df2b5;--color-accent-content:#06110d;
+ --color-neutral:#2a322f;--color-neutral-content:#e7ece9;
+ --color-info:#8fc2f0;--color-info-content:#071522;
+ --color-success:#7df2b5;--color-success-content:#06110d;
+ --color-warning:#ffd46b;--color-warning-content:#1d1503;
+ --color-error:#ff8f78;--color-error-content:#230703;
+ --radius-selector:.25rem;--radius-field:.3rem;--radius-box:.5rem;
+ --size-selector:.25rem;--size-field:.25rem;--border:1px;--depth:0;--noise:0;
+ --row:30px;
+}
+</style>
+<style type="text/tailwindcss">
+@theme{--font-sans:Geist,system-ui,sans-serif;--font-mono:"Geist Mono",ui-monospace,Menlo,monospace}
+/* Browser build only: in Angular the daisyUI plugin registers these names itself */
+@theme reference inline{--color-base-100:var(--color-base-100);--color-base-200:var(--color-base-200);--color-base-300:var(--color-base-300);--color-base-content:var(--color-base-content);--color-primary:var(--color-primary);--color-primary-content:var(--color-primary-content);--color-secondary:var(--color-secondary);--color-secondary-content:var(--color-secondary-content);--color-accent:var(--color-accent);--color-accent-content:var(--color-accent-content);--color-neutral:var(--color-neutral);--color-neutral-content:var(--color-neutral-content);--color-info:var(--color-info);--color-info-content:var(--color-info-content);--color-success:var(--color-success);--color-success-content:var(--color-success-content);--color-warning:var(--color-warning);--color-warning-content:var(--color-warning-content);--color-error:var(--color-error);--color-error-content:var(--color-error-content);--radius-field:var(--radius-field);--radius-box:var(--radius-box)}
+@layer base{
+ html,body{@apply h-full overflow-hidden bg-base-100 text-base-content text-sm}
+ button,[role=option],[data-tab],[data-h]{cursor:pointer}
+ @media(pointer:coarse){input,select,textarea{font-size:16px!important}}
+}
+/* Only what utilities cannot express well: data grid states and the SQL editor overlay */
+@layer components{
+ .data{@apply font-mono text-[13px] rounded-none min-w-full w-max;border-collapse:separate;border-spacing:0}
+ .data th{@apply h-8 px-3 py-0 text-[13px] font-medium text-base-content bg-base-200 border-b border-r border-base-content/10 whitespace-nowrap}
+ .data td{@apply px-3 py-0 border-b border-r border-base-content/5 whitespace-nowrap max-w-85 truncate;height:var(--row)}
+ .data td.n{@apply text-right}
+ .data td.nul{@apply italic text-base-content/40}
+ .data td.fk{@apply text-info relative}
+ .go{@apply absolute inset-y-0 my-auto size-5 hidden place-items-center rounded text-info bg-base-300}
+ .go:hover{@apply bg-info text-info-content}
+ .data td.fk:hover .go,#grid:focus td.cur .go{display:grid}
+ .data tr.detail>td{padding:0;max-width:none;height:auto;white-space:normal;overflow:visible}
+ .data tr.on td{@apply bg-base-200}
+ .data tr.sel td{@apply bg-primary/10}
+ .data td.cur{box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--color-base-content) 50%,transparent)}
+ #grid:focus td.cur,.data td.ed{@apply bg-primary/20;box-shadow:inset 0 0 0 2px var(--color-primary)}
+ .data tr td.dirty,#grid:focus .data tr td.dirty{@apply bg-warning/20 text-warning}
+ .data td.ed{@apply p-0}
+ .data td.ed input{@apply w-full min-w-30 px-3 bg-transparent outline-none;height:calc(var(--row) - 2px)}
+ /* Drag handles: 9px to grab, 2px to see */
+ .rs{@apply absolute inset-y-0 w-[9px] cursor-col-resize select-none z-20;touch-action:none}
+ .rs::after{content:"";@apply absolute inset-y-0 left-[4px] w-[2px] bg-transparent}
+ .rs.rsv{top:auto;bottom:-5px;left:0;right:0;width:auto;height:9px;cursor:row-resize}
+ .rs.rsv::after{top:4px;bottom:auto;left:0;right:0;width:auto;height:2px}
+ .stmt{@apply bg-primary/10;box-decoration-break:clone;-webkit-box-decoration-break:clone;border-radius:2px}
+ .rs:hover::after,.rs.drag::after{@apply bg-primary}
+ .data th{@apply relative}
+ .data.sized{table-layout:fixed;min-width:0}
+ .data.sized th{@apply truncate}
+ .data.sized td{max-width:none}
+ .data.sized td.ed input{min-width:0}
+ .unroll{display:grid;grid-template-rows:1fr;animation:unroll .18s ease-out}
+ @keyframes unroll{from{grid-template-rows:0fr;opacity:0}}
+ @media(prefers-reduced-motion:reduce){.unroll{animation:none}}
+ .keycap{@apply grid place-items-center h-24 min-w-24 px-5 rounded-2xl bg-base-200 border border-base-content/20;border-bottom-width:5px}
+ .group\/k:hover .keycap{@apply border-primary text-primary}
+ .group\/k:active .keycap{border-bottom-width:1px;transform:translateY(4px)}
+ .code pre,.code textarea{@apply absolute inset-0 size-full m-0 px-3.5 py-3 font-mono text-sm leading-[21px] whitespace-pre-wrap break-words overflow-auto}
+ .code pre{@apply pointer-events-none overflow-hidden}
+ .code textarea{@apply bg-transparent text-transparent caret-base-content resize-none outline-none}
+}
+</style>
+</head>
+<body>
+<section id="conns" class="h-full grid grid-rows-[46px_minmax(0,1fr)_32px]">
+  <header class="flex items-center gap-2 px-3 bg-base-200 border-base-content/10 border-b"><div class="flex items-center gap-2"><span class="grid place-items-center flex-none w-9"><svg class="w-[22px] flex-none fill-base-content" viewBox="0 0 32 28" aria-hidden="true"><rect x="2" y="1" width="20" height="7" rx="3.500"/><rect class="fill-primary" x="10" y="10.500" width="20" height="7" rx="3.500"/><rect x="2" y="20" width="20" height="7" rx="3.500"/></svg></span><h1 class="font-[Funnel_Display] font-medium text-base">SucklessDB</h1></div></header>
+  <div class="overflow-auto p-2 flex flex-col"><div id="clist" class="group outline-none flex-none" tabindex="0" role="listbox" aria-label="Connections"></div>
+    <button class="m-auto flex flex-col items-center gap-5 p-8 cursor-pointer text-base-content/60 hover:text-base-content group/k" data-do="palette" aria-label="Open commands"><span class="flex gap-3 text-5xl font-medium text-base-content"><span id="bigmod" class="keycap"></span><span class="keycap">K</span></span><span>Search or run any command</span></button></div>
+  <footer class="flex items-center gap-4 px-3 overflow-hidden whitespace-nowrap text-[13px] text-base-content/60 bg-base-200 border-base-content/10 border-t"><span class="flex-1"></span><span class="hidden md:flex gap-4"><span><kbd class="kbd kbd-sm">Enter</kbd> connect</span><span><kbd class="kbd kbd-sm">E</kbd> edit</span><span><kbd class="kbd kbd-sm">N</kbd> new</span><span><kbd class="kbd kbd-sm">?</kbd> shortcuts</span></span></footer>
+</section>
+
+<section id="work" hidden class="group/work h-full grid grid-rows-[46px_minmax(0,1fr)_32px] md:grid-rows-[minmax(0,1fr)_32px] grid-cols-[minmax(0,1fr)] md:grid-cols-[var(--side)_minmax(0,1fr)]">
+  <header class="md:hidden flex items-center gap-2 px-3 bg-base-200 border-b border-base-content/10"><button class="btn btn-ghost btn-sm" data-do="side">Tables</button><span id="mname" class="flex-1 truncate text-center"></span><button class="btn btn-sm" data-do="palette">Commands</button></header>
+  <nav class="md:relative flex flex-col min-h-0 min-w-0 bg-base-200 border-r border-base-content/10 max-md:hidden group-data-[side=open]/work:max-md:flex max-md:fixed max-md:top-[46px] max-md:bottom-8 max-md:left-0 max-md:w-3/5 max-md:z-10"><button id="dbname" class="flex items-center gap-2.5 flex-none h-[46px] px-3.5 text-left border-b border-base-content/10 hover:bg-base-300" data-do="palette" aria-label="Switch database"><svg class="w-[22px] flex-none fill-base-content" viewBox="0 0 32 28" aria-hidden="true"><rect x="2" y="1" width="20" height="7" rx="3.500"/><rect class="fill-primary" x="10" y="10.500" width="20" height="7" rx="3.500"/><rect x="2" y="20" width="20" height="7" rx="3.500"/></svg><span class="flex-1 min-w-0 grid leading-tight"><span id="cname" class="truncate font-medium"></span><span id="cdb" class="truncate text-[13px] text-base-content/60 empty:hidden"></span></span><kbd class="kbd kbd-sm mk max-md:hidden"></kbd></button><div id="tlist" class="group flex-1 overflow-auto outline-none py-2" tabindex="0" role="listbox" aria-label="Database objects"></div><div class="rs -right-[5px] max-md:hidden" data-rs="side"></div></nav>
+  <main class="flex flex-col min-w-0 min-h-0"><div class="flex flex-none bg-base-200 border-b border-base-content/10"><div id="tabs" class="tabs tabs-sm flex-1 min-w-0 flex-nowrap overflow-x-auto"></div><div id="vw" hidden class="flex flex-none items-center gap-0.5 px-1.5"></div></div><div id="tool" class="flex flex-none items-center gap-2 p-2 border-b border-base-content/10"></div>
+    <div id="ed" hidden class="group/ed relative flex flex-col flex-none data-full:flex-1 min-h-0 border-b border-base-content/10 focus-within:shadow-[inset_2px_0_var(--color-primary)]"><div class="code relative h-[var(--edh)] group-data-full/ed:h-auto group-data-full/ed:flex-1"><pre id="hl" aria-hidden="true"></pre><textarea id="sql" spellcheck="false" aria-label="SQL"></textarea></div><div id="sug" class="flex flex-none items-center gap-1.5 px-3 py-1.5 min-h-10 overflow-x-auto"></div><div class="rs rsv group-data-full/ed:hidden" data-rs="ed"></div></div>
+    <div id="runs" hidden class="flex flex-none overflow-x-auto bg-base-200 border-b border-base-content/10"></div>
+    <div id="xpbox" hidden class="flex-none max-h-[65%] overflow-y-auto bg-base-200 border-b border-base-content/10 text-[13px]"></div>
+    <div id="below" class="flex flex-1 min-h-0"><div id="grid" class="group/g flex-1 min-w-0 overflow-auto outline-none" tabindex="0" aria-label="Rows"></div></div></main>
+  <footer id="stat" class="col-span-full flex items-center gap-4 px-3 overflow-hidden whitespace-nowrap text-[13px] text-base-content/60 bg-base-200 border-t border-base-content/10"><div id="sl" class="flex items-center gap-4"></div><span class="flex-1"></span><div id="sr" class="hidden md:flex gap-4"></div></footer>
+</section>
+
+<dialog id="pal" class="modal" aria-label="Command palette"><div class="modal-box self-start mt-[12vh] max-w-2xl p-0 flex flex-col max-h-[70vh] overflow-hidden border border-base-content/15"><input id="q" class="w-full px-4.5 py-4 text-lg bg-transparent outline-none border-b border-base-content/10" placeholder="Search or run a command" autocomplete="off" aria-label="Search"><div id="pl" class="flex-1 overflow-auto p-1.5"></div><div class="flex flex-wrap gap-4 px-4 py-2 text-[13px] text-base-content/60 border-t border-base-content/10"><span><kbd class="kbd kbd-sm">↑</kbd> <kbd class="kbd kbd-sm">↓</kbd> move</span><span><kbd class="kbd kbd-sm">Enter</kbd> open</span><span id="tip" class="max-md:hidden"><kbd class="kbd kbd-sm" data-mod></kbd> in new tab <span class="inline-block w-3"></span> <kbd class="kbd kbd-sm">&gt;</kbd> commands only</span></div></div></dialog>
+<div id="hold" hidden><form id="cform" autocomplete="off" class="unroll"><div class="overflow-hidden min-h-0"><div class="mt-0.5 mb-2 px-3 md:pl-12 py-4 bg-base-200 rounded-field grid gap-4"><div class="grid grid-cols-6 gap-3 md:w-[609px]"><label class="grid gap-1 col-span-2"><span class="text-[13px] text-base-content/60">Database type</span><select id="f-type" class="select select-sm w-full text-sm"><option>PostgreSQL<option>MySQL</select></label><label class="grid gap-1 col-span-4"><span class="text-[13px] text-base-content/60">Name</span><input id="f-name" class="input input-sm w-full text-sm" required></label><label class="grid gap-1 col-span-4"><span class="text-[13px] text-base-content/60">Host or IP address</span><input id="f-host" class="input input-sm w-full text-sm" required></label><label class="grid gap-1 col-span-2"><span class="text-[13px] text-base-content/60">Port</span><input id="f-port" class="input input-sm w-full text-sm" inputmode="numeric" pattern="[0-9]+" required></label><label class="grid gap-1 col-span-2"><span class="text-[13px] text-base-content/60">Default database</span><input id="f-db" class="input input-sm w-full text-sm" required></label><label class="grid gap-1 col-span-2"><span class="text-[13px] text-base-content/60">Username</span><input id="f-user" class="input input-sm w-full text-sm" required></label><label class="grid gap-1 col-span-2"><span class="text-[13px] text-base-content/60">Password</span><input id="f-password" class="input input-sm w-full text-sm" type="password" autocomplete="new-password"></label><label class="col-span-2 flex items-center gap-2.5 h-8 cursor-pointer"><input type="checkbox" id="f-ssh" class="checkbox checkbox-sm checkbox-primary"><span>SSH tunnel</span></label><label class="col-span-4 flex items-center gap-2.5 h-8 cursor-pointer"><input type="checkbox" id="f-prod" class="checkbox checkbox-sm checkbox-error"><span>Is production</span></label><div id="sshbox" class="contents" hidden><label class="grid gap-1 col-span-4"><span class="text-[13px] text-base-content/60">SSH host or IP address</span><input id="f-sshhost" class="input input-sm w-full text-sm" ></label><label class="grid gap-1 col-span-2"><span class="text-[13px] text-base-content/60">SSH port</span><input id="f-sshport" class="input input-sm w-full text-sm" inputmode="numeric" pattern="[0-9]+"></label><label class="grid gap-1 col-span-2"><span class="text-[13px] text-base-content/60">SSH user</span><input id="f-sshuser" class="input input-sm w-full text-sm" ></label><label class="grid gap-1 col-span-2"><span class="text-[13px] text-base-content/60">SSH password</span><input id="f-sshpassword" class="input input-sm w-full text-sm" type="password" autocomplete="new-password"></label><label class="grid gap-1 col-span-2"><span class="text-[13px] text-base-content/60">Keep alive, seconds</span><input id="f-sshkeep" class="input input-sm w-full text-sm" inputmode="numeric" pattern="[0-9]+"></label><label class="grid gap-1 col-span-4"><span class="text-[13px] text-base-content/60">Private key</span><input id="f-sshkey" class="input input-sm w-full text-sm" placeholder="~/.ssh/id_ed25519"></label><label class="grid gap-1 col-span-2"><span class="text-[13px] text-base-content/60">Passphrase</span><input id="f-sshphrase" class="input input-sm w-full text-sm" type="password" autocomplete="new-password"></label></div></div><div class="flex flex-wrap items-center gap-1 -ml-[13px]"><button class="btn btn-ghost btn-sm font-normal"><kbd class="kbd kbd-sm" >Enter</kbd> Save</button><button type="button" class="btn btn-ghost btn-sm font-normal" data-do="connect"><kbd class="kbd kbd-sm" data-mod></kbd> Save and connect</button><button type="button" class="btn btn-ghost btn-sm font-normal" data-do="test"><kbd class="kbd kbd-sm" data-alt></kbd> Test connection</button><button type="button" class="btn btn-ghost btn-sm font-normal" data-do="closeform"><kbd class="kbd kbd-sm" >Esc</kbd> Cancel</button><button type="button" id="del" class="btn btn-ghost btn-sm font-normal text-error" data-do="delconn">Delete</button><span id="tres" role="status" class="ml-2 text-sm"></span></div></div></div></form></div>
+<dialog id="dlg" class="modal"></dialog>
+<div id="toast" role="status" hidden class="toast toast-center bottom-8 z-50"><div id="toastm" class="alert py-2 bg-base-content text-base-100 font-medium"></div></div>
+
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const mac=/Mac|iPhone|iPad/.test(navigator.platform),M=mac?'⌘':'Ctrl+';
+document.querySelectorAll('[data-mod]').forEach(e=>e.textContent=M+'Enter');document.querySelector('[data-alt]').textContent=mac?'⌥Enter':'Alt+Enter';$('bigmod').textContent=mac?'⌘':'Ctrl';document.querySelectorAll('.mk').forEach(e=>e.textContent=M+'K');
+
+/* ---------- sample data ---------- */
+/* name type, then: ? can be NULL, >table foreign key, =default */
+const TABLES={
+ shop:{users:"id int8|email text|name text|country char(2)|plan text ='free'|is_active bool =true|created_at timestamptz =now()",products:'id int8|sku text|name text|category text|price numeric|stock int4 =0',orders:"id int8|user_id int8 >users|status text ='pending'|total numeric =0|currency char(3) ='EUR'|note text?|created_at timestamptz =now()",order_items:'id int8|order_id int8 >orders|product_id int8 >products|quantity int4 =1|unit_price numeric',payments:'id int8|order_id int8 >orders|provider text|amount numeric|status text|paid_at timestamptz?',sessions:'id int8|user_id int8 >users|ip inet|user_agent text?|expires_at timestamptz',coupons:'id int8|code text|percent_off int4|used int4 =0|expires_at timestamptz?'},
+ school:{students:"id int8|email text|name text|grade int4|created_at timestamptz =now()",teachers:'id int8|name text|email text',courses:'id int8|teacher_id int8 >teachers|title text|level text|published bool =false',lessons:'id int8|course_id int8 >courses|title text|position int4|duration_min int4 =45',enrollments:"id int8|student_id int8 >students|course_id int8 >courses|status text ='active'|enrolled_at timestamptz =now()"},
+ stats:{pages:'id bigint|path varchar(255)|title varchar(255)?|views int =0',events:'id bigint|page_id bigint >pages|name varchar(50)|duration_ms int?|occurred_at datetime =now()',campaigns:'id bigint|name varchar(100)|channel varchar(50)|budget decimal(10,2) =0|starts_at datetime?'}};
+const INDEXES={
+ shop:{users:'users_email_key! email',products:'products_sku_key! sku',orders:'orders_user_id_idx user_id|orders_status_created_at_idx status,created_at',order_items:'order_items_order_id_idx order_id',payments:'payments_order_id_idx order_id',sessions:'sessions_user_id_idx user_id',coupons:'coupons_code_key! code'},
+ school:{students:'students_email_key! email',lessons:'lessons_course_id_idx course_id',enrollments:'enrollments_student_id_idx student_id|enrollments_course_id_idx course_id'},
+ stats:{pages:'pages_path_key! path',events:'events_page_id_idx page_id'}};
+const CASCADE=['order_items.order_id','sessions.user_id'];
+/* Views compute their rows from the tables, so they always match saved data */
+const src=(o,k)=>Object.values(o).find(T=>T.key===k),pos=(T,...k)=>k.map(k=>T.cols.findIndex(c=>c.key===k));
+const bodyOf=q=>q.match(/\bas\s+(select\b[\s\S]*)$/i)?.[1]||'';
+const VIEWS={
+ shop:[
+  {n:'active_users',sql:`create view active_users as\nselect id, email, name, plan, created_at\nfrom users\nwhere is_active;`},
+  {n:'low_stock',sql:`create view low_stock as\nselect id, sku, name, stock\nfrom products\nwhere stock < 80;`},
+  {n:'order_details',c:'order_id int8 >orders|email text|status text|total numeric|created_at timestamptz',rows:o=>{const O=src(o,'orders'),U=src(o,'users'),[u,...k]=pos(O,'user_id','id','status','total','created_at'),[m]=pos(U,'email'),by=new Map(U.rows.map(r=>[r[0],r[m]]));return O.rows.map(r=>[r[k[0]],by.get(r[u])??null,r[k[1]],r[k[2]],r[k[3]]])},
+   sql:`create view order_details as\nselect o.id as order_id, u.email, o.status, o.total, o.created_at\nfrom orders o\nleft join users u on u.id = o.user_id;`}],
+ school:[{n:'published_courses',sql:`create view published_courses as\nselect id, title, level\nfrom courses\nwhere published;`}],
+ stats:[
+  {n:'page_stats',c:'path varchar(255)|events bigint|avg_duration_ms decimal',rows:o=>{const E=src(o,'events'),P=src(o,'pages'),[g,d]=pos(E,'page_id','duration_ms'),[h]=pos(P,'path');return P.rows.map(p=>{const e=E.rows.filter(r=>r[g]===p[0]);return[p[h],e.length,e.length?Math.round(e.reduce((a,r)=>a+r[d],0)/e.length):null]})},
+   sql:`create view page_stats as\nselect p.path, count(e.id) as events, round(avg(e.duration_ms)) as avg_duration_ms\nfrom pages p\nleft join events e on e.page_id = p.id\ngroup by p.id, p.path;`}]};
+/* Views sit beside the tables but are not enumerable: listing tables skips them, looking one up by name finds it */
+function putView(o,v){
+ o.$.views.push(v);const get=()=>{try{return v.rows?{cols:cols(v.c),rows:v.rows(o)}:(r=>({cols:r.cols,rows:r.all}))(run(bodyOf(v.sql),o))}catch(e){return{cols:[],rows:[],err:e.message}}};
+ Object.defineProperty(o,v.n,{configurable:true,value:{view:true,idx:[],get sql(){return v.sql},get data(){return get()},get cols(){return get().cols},get rows(){return get().rows}}});
+}
+function dropView(o,v){const i=o.$.views.indexOf(v);if(i>=0)o.$.views.splice(i,1);delete o[v.n]}
+/* k: function, procedure or trigger. Triggers name their table (on) and, in PostgreSQL, the function they call (fn). */
+const CODE={
+ shop:[
+  {k:'function',n:'coupon_discount',r:'int4',sql:`create or replace function coupon_discount(p_code text)\nreturns int4\nlanguage sql stable\nas $$\n  select percent_off\n  from coupons\n  where code = upper(p_code)\n    and expires_at > now();\n$$;`},
+  {k:'function',n:'normalize_email',r:'trigger',sql:`create or replace function normalize_email()\nreturns trigger\nlanguage plpgsql\nas $$\nbegin\n  new.email := lower(trim(new.email));\n  return new;\nend;\n$$;`},
+  {k:'function',n:'order_total',r:'numeric',sql:`create or replace function order_total(p_order_id int8)\nreturns numeric\nlanguage sql stable\nas $$\n  select coalesce(sum(quantity * unit_price), 0)\n  from order_items\n  where order_id = p_order_id;\n$$;`},
+  {k:'function',n:'reserve_stock',r:'trigger',sql:`create or replace function reserve_stock()\nreturns trigger\nlanguage plpgsql\nas $$\nbegin\n  update products\n  set stock = stock - new.quantity\n  where id = new.product_id\n    and stock >= new.quantity;\n\n  if not found then\n    raise exception 'Not enough stock for product %', new.product_id;\n  end if;\n\n  return new;\nend;\n$$;`},
+  {k:'procedure',n:'expire_sessions',sql:`create or replace procedure expire_sessions()\nlanguage sql\nas $$\n  delete from sessions\n  where expires_at < now();\n$$;`},
+  {k:'procedure',n:'refund_order',sql:`create or replace procedure refund_order(p_order_id int8)\nlanguage plpgsql\nas $$\nbegin\n  update payments\n  set status = 'refunded'\n  where order_id = p_order_id;\n\n  update orders\n  set status = 'refunded'\n  where id = p_order_id;\nend;\n$$;`},
+  {k:'trigger',n:'reserve_stock_on_insert',on:'order_items',fn:'reserve_stock',sql:`create trigger reserve_stock_on_insert\nbefore insert on order_items\nfor each row\nexecute function reserve_stock();`},
+  {k:'trigger',n:'users_normalize_email',on:'users',fn:'normalize_email',sql:`create trigger users_normalize_email\nbefore insert or update of email on users\nfor each row\nexecute function normalize_email();`}],
+ school:[
+  {k:'function',n:'course_size',r:'int8',sql:`create or replace function course_size(p_course_id int8)\nreturns int8\nlanguage sql stable\nas $$\n  select count(*)\n  from enrollments\n  where course_id = p_course_id\n    and status = 'active';\n$$;`},
+  {k:'function',n:'set_enrolled_at',r:'trigger',sql:`create or replace function set_enrolled_at()\nreturns trigger\nlanguage plpgsql\nas $$\nbegin\n  new.enrolled_at := now();\n  return new;\nend;\n$$;`},
+  {k:'procedure',n:'close_course',sql:`create or replace procedure close_course(p_course_id int8)\nlanguage sql\nas $$\n  update enrollments\n  set status = 'finished'\n  where course_id = p_course_id;\n$$;`},
+  {k:'trigger',n:'enrollments_set_date',on:'enrollments',fn:'set_enrolled_at',sql:`create trigger enrollments_set_date\nbefore insert on enrollments\nfor each row\nexecute function set_enrolled_at();`}],
+ stats:[
+  {k:'function',n:'page_views',r:'int',sql:`create function page_views(p_path varchar(255))\nreturns int\nreads sql data\nbegin\n  declare n int;\n  select views into n from pages where path = p_path;\n  return coalesce(n, 0);\nend`},
+  {k:'procedure',n:'purge_events',sql:`create procedure purge_events(in p_days int)\nbegin\n  delete from events\n  where occurred_at < now() - interval p_days day;\nend`},
+  {k:'trigger',n:'count_page_view',on:'events',sql:`create trigger count_page_view\nafter insert on events\nfor each row\nbegin\n  if new.name = 'view' then\n    update pages set views = views + 1 where id = new.page_id;\n  end if;\nend`}]};
+const NUM=/^(int|big|num|dec|small|tiny|real|float|double)/;
+const cols=s=>s.split('|').map(x=>{const[n,ty,...r]=x.split(' '),t=ty.replace('?',''),f=r.find(y=>y[0]==='>'),d=r.find(y=>y[0]==='=');return{n,t,key:n,nn:!ty.endsWith('?'),d:d?.slice(1)||'',fk:f?.slice(1),num:NUM.test(t)}});
+function build(kind,part){
+ let s=977;const r=()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+ const p=a=>a[r()*a.length|0],i=(a,b)=>a+(r()*(b-a+1)|0),z=n=>String(n).padStart(2,'0'),d=()=>`2026-${z(i(1,11))}-${z(i(1,28))} ${z(i(0,23))}:${z(i(0,59))}:${z(i(0,59))}`;
+ const many=(n,f)=>Array.from({length:n},(_,k)=>f(k));
+ const D={};
+ if(kind==='shop'){
+  const F='Adam Eva Petr Lucie Tomas Nora Viktor Klara Oskar Maja Jonas Ema'.split(' '),L='Novak Svoboda Larsen Weber Rossi Kowalski Dubois Marek Horak Nagy'.split(' ');
+  D.users=many(140,k=>{const a=p(F),b=p(L);return[k+1,`${a}.${b}${k+1}@example.com`.toLowerCase(),a+' '+b,p(['CZ','SK','DE','PL','FR','AT']),p(['free','free','pro','team']),r()>.15,d()]});
+  const N='Desk lamp|Notebook A5|Ceramic mug|Canvas bag|Wall clock|Wool blanket|Steel bottle|Oak tray|Linen towel|Candle|Plant pot|Pen set'.split('|');
+  D.products=N.map((n,k)=>[k+1,'SKU-'+(2040+k*7),n,p(['home','office','kitchen']),i(8,90)+.9,i(0,240)]);
+  D.orders=many(180,k=>[1001+k,i(1,140),p(['paid','paid','shipped','pending','refunded']),0,p(['EUR','EUR','CZK']),r()>.8?p(['Leave at reception','Gift wrap','Call before delivery']):null,d()]);
+  D.order_items=[];D.orders.forEach(o=>{for(let k=i(1,2);k--;){const q=i(1,3),x=p(D.products);D.order_items.push([D.order_items.length+1,o[0],x[0],q,x[4]]);o[3]=+(o[3]+q*x[4]).toFixed(2)}});
+  D.payments=D.orders.filter(o=>o[2]!=='pending').map((o,k)=>[k+1,o[0],p(['card','paypal','bank']),o[3],o[2]==='refunded'?'refunded':'paid',o[6]]);
+  D.sessions=many(60,k=>[k+1,i(1,140),`192.0.2.${i(1,254)}`,p(['Firefox / macOS','Chrome / Windows','Safari / iOS']),d()]);
+  D.coupons='WELCOME10 SUMMER20 VIP30 BLACKFRI FREESHIP'.split(' ').map((c,k)=>[k+1,c,p([10,20,30]),i(0,400),d()]);
+ }else if(kind==='school'){
+  const F='Anna Jakub Tereza Filip Elena Martin Julie David Sofie Lukas'.split(' '),L='Kralova Benes Fiala Urban Pokorna Sykora Dvorak Vesela'.split(' ');
+  D.students=many(120,k=>{const a=p(F),b=p(L);return[k+1,`${a}.${b}${k+1}@example.com`.toLowerCase(),a+' '+b,i(6,9),d()]});
+  D.teachers=many(8,k=>{const a=F[k],b=L[7-k];return[k+1,a+' '+b,`${a}.${b}@example.com`.toLowerCase()]});
+  D.courses='Algebra|Geometry|Czech grammar|World history|Physics basics|Chemistry lab|English B1|Biology|Programming|Music theory'.split('|').map((t,k)=>[k+1,i(1,8),t,p(['basic','standard','advanced']),r()>.25]);
+  D.lessons=[];D.courses.forEach(c=>{for(let k=1,n=i(4,8);k<=n;k++)D.lessons.push([D.lessons.length+1,c[0],`${c[2]} ${k}`,k,p([45,45,60,90])])});
+  D.enrollments=many(170,k=>[k+1,i(1,120),i(1,10),p(['active','active','finished','cancelled']),d()]);
+ }else{
+  D.pages=['/','/pricing','/docs','/blog','/login','/about'].map((x,k)=>[k+1,x,x==='/'?'Home':x[1].toUpperCase()+x.slice(2),i(200,9000)]);
+  D.events=many(200,k=>[k+1,i(1,6),p(['view','click','signup','scroll']),i(20,9000),d()]);
+  D.campaigns=['Spring launch','Newsletter','Retargeting'].map((x,k)=>[k+1,x,p(['email','search','social']),i(5,40)*100,d()]);
+ }
+ const o={};for(const t in TABLES[kind])o[t]={key:t,cols:cols(TABLES[kind][t]),rows:D[t],idx:(INDEXES[kind][t]||'').split('|').filter(Boolean).map(x=>{const[n,c]=x.split(' ');return{n:n.replace('!',''),u:n.endsWith('!'),c:c.split(',')}})};
+ for(const t in o)for(const c of o[t].cols)if(c.fk){c.fkn=`${t}_${c.n}_fkey`;c.del=CASCADE.includes(t+'.'+c.n)?'cascade':'no action'}
+ if(part)for(const t in o){const T=o[t];if(T.rows.length>20)T.rows=T.rows.slice(0,T.rows.length*part|0);
+  T.cols.forEach((c,i)=>{if(c.fk){const ids=new Set(o[c.fk].rows.map(r=>r[0]));T.rows=T.rows.filter(r=>ids.has(r[i]))}});
+  if(t==='orders')T.rows.forEach((r,i)=>{if(i%17===3)r[2]='pending'})}
+ Object.defineProperty(o,'$',{value:{views:[],code:CODE[kind].map(x=>({...x}))}});for(const v of VIEWS[kind])putView(o,{...v});
+ return o;
+}
+
+/* ---------- state ---------- */
+const SCHOOL={id:5,name:'School',type:'PostgreSQL',host:'db.school.example',port:5432,db:'school_app',user:'app',prod:false,kind:'school',dbs:['school_app','school_test','school_archive','school_shop','school_shop_test'],sets:{school_test:{part:.6},school_archive:{part:.4},school_shop:{kind:'shop'},school_shop_test:{kind:'shop',part:.5}}};
+let S={v:2,ci:0,conn:null,ws:{},tabs:[],at:0,edits:[],n:1,conns:[
+ {id:1,name:'Shop production',type:'PostgreSQL',host:'db.shop.example',port:5432,db:'shop',user:'app_rw',prod:true,kind:'shop',ssh:{on:true,host:'bastion.shop.example',port:22,user:'deploy',key:'~/.ssh/id_ed25519',keep:60}},
+ {id:2,name:'Shop staging',type:'PostgreSQL',host:'staging.shop.example',port:5432,db:'shop_staging',user:'app_rw',prod:false,part:.85,kind:'shop'},
+ {id:3,name:'Shop local',type:'PostgreSQL',host:'localhost',port:5432,db:'shop_dev',user:'postgres',prod:false,part:.6,kind:'shop'},
+ {id:4,name:'Web analytics',type:'MySQL',host:'stats.example',port:3306,db:'analytics',user:'reader',prod:true,kind:'stats'},
+ SCHOOL]};
+const cfg={edh:144,exp:{fmt:'csv',sep:',',head:true,create:true},side:240,open:{Tables:true},w:{},dense:'normal',limit:100,nul:'NULL',confirm:true,vim:true};
+try{const o=JSON.parse(localStorage.sdbCfg||'{}');for(const k in cfg)if(k in o)cfg[k]=o[k]}catch{}
+const dbs={};let isNew=false,V={cols:[],rows:[]},ti=0,busy=0,toastT;
+/* A connection is a server. A spot is one database on it, keyed "connection id/database": tabs, edits and data belong to spots.
+   "connection id/" is a server with no database picked yet. */
+const spot=k=>{if(!k)return;const i=k.indexOf('/'),c=S.conns.find(c=>c.id===+k.slice(0,i)),db=k.slice(i+1);return c&&{...c,...c.sets?.[db],db,key:k,label:c.dbs.length>1&&db?c.name+', '+db:c.name}};
+/* A server with several databases opens none by itself. Coming back to a connected one returns to where you were. */
+const lastSpot=c=>spot(c.id+'/'+(c.dbs.length<2?c.db:live(c)&&c.dbs.includes(c.last)?c.last:'')),spots=()=>S.conns.flatMap(c=>c.dbs.map(d=>spot(c.id+'/'+d))),live=c=>Object.keys(S.ws).some(k=>k.startsWith(c.id+'/'));
+const forget=c=>{for(const k in S.ws)if(k.startsWith(c.id+'/'))delete S.ws[k]};
+const NODB=Object.defineProperty({},'$',{value:{views:[],code:[]}}),noDb=()=>!!S.conn&&S.conn.endsWith('/'),needDb=()=>noDb()&&(toast('Pick a database first'),$('tlist').focus(),true);
+const conn=()=>spot(S.conn),dbOf=k=>k.endsWith('/')?NODB:dbs[k]??=(c=>build(c.kind,c.part))(spot(k)),db=()=>dbOf(S.conn),tab=()=>S.tabs[S.at],code=()=>db().$.code,routine=(k,n)=>k==='view'?db().$.views.find(v=>v.n===n):code().find(x=>x.k===k&&x.n===n),isView=t=>t?.kind==='table'&&!!db()[t.name]?.view;
+const toast=m=>{$('toastm').textContent=m;$('toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>$('toast').hidden=true,2400)};
+const applyCfg=()=>{document.documentElement.style.setProperty('--edh',cfg.edh+'px');document.documentElement.style.setProperty('--side',cfg.side+'px');document.documentElement.style.setProperty('--row',{compact:'24px',normal:'30px',roomy:'38px'}[cfg.dense]);try{localStorage.sdbCfg=JSON.stringify(cfg)}catch{}};
+
+/* ---------- connections ---------- */
+let editing=false;
+function drawConns(){
+ const form=$('cform');$('hold').append(form);
+ put('clist',`<div class="sticky -top-2 -mt-2 pt-2 z-10 bg-base-100"><div id="cnew" class="flex items-center gap-3 h-10 pointer-coarse:h-12 px-3 rounded-field cursor-pointer text-base-content/60 hover:text-base-content hover:bg-base-200 aria-selected:text-base-content aria-selected:bg-base-300 group-focus:aria-selected:bg-primary/15" data-do="newconn" role="option"><svg class="w-6 flex-none" viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-dasharray="2 2" aria-hidden="true"><path d="M1.500 5v6a10.500 4 0 0 0 21 0V5"/><ellipse cx="12" cy="5" rx="10.500" ry="4"/></svg><span class="flex-1">New connection</span><span class="font-mono text-[13px] text-base-content/50 max-md:hidden">N</span></div></div>`+S.conns.map((c,k)=>`<div class="group/row scroll-mt-12 flex items-center gap-3 h-10 pointer-coarse:h-12 px-3 rounded-field cursor-pointer text-base-content/75 hover:bg-base-200 aria-selected:text-base-content aria-selected:bg-base-300 group-focus:aria-selected:bg-primary/15" data-c="${k}" role="option" title="${c.prod?'Production':''}"><svg class="disc w-6 flex-none ${tone(c)[0].split(' ')[1]}" viewBox="0 0 24 16" fill="currentColor" aria-hidden="true"><path opacity=".5" d="M1 5v6a11 4.500 0 0 0 22 0V5"/><ellipse cx="12" cy="5" rx="11" ry="4.500"/></svg><span class="loading loading-spinner loading-sm w-6 text-primary hidden group-data-busy/row:inline-block"></span><span class="name whitespace-nowrap font-medium md:w-56 md:truncate">${esc(c.name)}</span><span class="host flex-1 min-w-0 truncate font-mono text-[13px] text-base-content/50 max-md:text-right">${esc(c.host)}${c.ssh?.on?`<span class="text-base-content/35"> via ${esc(c.ssh.host)}</span>`:''}</span>${c.dbs.length>1?`<span class="flex-none text-[13px] text-base-content/50">${c.dbs.length} databases</span>`:''}${live(c)?'<span class="text-[13px] text-primary">connected</span>':''}</div>`).join(''));
+ const top=!S.conns[S.ci];$('cnew').classList.toggle('on',top);$('cnew').setAttribute('aria-selected',top);
+ $('clist').querySelectorAll('[data-c]').forEach((e,k)=>{const on=k===S.ci,b=busy===S.conns[k].id;e.classList.toggle('on',on);e.setAttribute('aria-selected',on);e.toggleAttribute('data-busy',b);e.querySelector('.disc').classList.toggle('hidden',b)});
+ document.querySelector('#conns [data-do=palette]').hidden=editing;
+ if(editing){const r=$('clist').querySelector('.on');(r.id==='cnew'?r.parentNode:r).after(form)}
+}
+function openForm(k){isNew=k==null;S.ci=isNew?-1:k;editing=true;drawConns();fillForm();$('f-name').focus();if(!isNew)$('f-name').select();$('cform').scrollIntoView({block:'nearest'})}
+function closeForm(){if(!editing)return;editing=isNew=false;testMsg('');drawConns();if(!S.conn){$('clist').focus({preventScroll:true});$('clist').querySelector('.on')?.scrollIntoView({block:'nearest'})}}
+/* A pasted connection string fills the whole form */
+function pasteUrl(e){
+ const m=e.clipboardData?.getData('text').trim().match(/^(postgres(?:ql)?|mysql):\/\/(?:([^:@\/]+)(?::([^@]*))?@)?([^:\/?]+)(?::(\d+))?\/([^?]+)/i);if(!m)return;
+ e.preventDefault();const my=/^mysql/i.test(m[1]),dec=x=>{try{return decodeURIComponent(x||'')}catch{return x}};
+ $('f-type').value=my?'MySQL':'PostgreSQL';$('f-user').value=dec(m[2]);$('f-password').value=dec(m[3]);$('f-host').value=m[4];$('f-port').value=m[5]||(my?3306:5432);$('f-db').value=dec(m[6]);
+ if(!$('f-name').value)$('f-name').value=dec(m[6]);$('f-name').focus();$('f-name').select();toast('Filled in from the connection string');
+}
+const SSH=['host','port','user','key','keep'];
+function fillForm(){
+ const c=isNew?{name:'',type:'PostgreSQL',host:'',port:5432,db:'',user:''}:S.conns[S.ci];if(!c)return;const h=c.ssh||{};
+ for(const k of['name','type','host','port','db','user'])$('f-'+k).value=c[k];
+ for(const k of SSH)$('f-ssh'+k).value=h[k]??{port:22,keep:60}[k]??'';
+ for(const k of['password','sshpassword','sshphrase']){$('f-'+k).value='';$('f-'+k).placeholder=isNew?'':'Unchanged'}
+ $('f-prod').checked=!!c.prod;$('f-ssh').checked=!!h.on;sshBox();testMsg('');
+ $('f-name').placeholder=isNew?'Or paste postgres://user@host/db':'';$('del').hidden=isNew;
+}
+function sshBox(){const on=$('f-ssh').checked;$('sshbox').hidden=!on;for(const k of['host','port','user','keep'])$('f-ssh'+k).required=on}
+/* Simulated: walks through the same steps a real test would and reports where it stopped */
+let testT;
+function testMsg(h,cls=''){clearTimeout(testT);$('tres').className='ml-2 text-sm '+cls;$('tres').innerHTML=h}
+function testConn(){
+ if(!$('cform').reportValidity())return;
+ const v=k=>$('f-'+k).value.trim(),spin=x=>testMsg(`<span class="loading loading-spinner loading-xs mr-2"></span>${x}`,'text-base-content/70 flex items-center'),bad=x=>testMsg(esc(x),'text-error'),my=v('type')==='MySQL';
+ const db=()=>{spin('Connecting to the database');testT=setTimeout(()=>/fail|wrong/.test(v('host'))?bad(`Could not reach ${v('host')}:${v('port')}`):testMsg(`Connected to ${my?'MySQL 8.4':'PostgreSQL 17'}${$('f-ssh').checked?' through SSH':''}, ${18+v('host').length} ms`,'text-success'),600)};
+ if(!$('f-ssh').checked)return db();
+ if(isNew&&!v('sshkey')&&!$('f-sshpassword').value)return bad('SSH needs a password or a private key');
+ spin('Opening SSH tunnel');testT=setTimeout(()=>/fail|wrong/.test(v('sshhost'))?bad(`SSH: could not reach ${v('sshhost')}:${v('sshport')}`):db(),500);
+}
+/* -1 is the New connection row above the list */
+function pickConn(k){S.ci=Math.max(-1,Math.min(S.conns.length-1,k));drawConns();$('clist').querySelector('.on')?.scrollIntoView({block:'nearest'})}
+function saveConn(){
+ if(!$('cform').reportValidity())return false;
+ const c=isNew?{id:Math.max(0,...S.conns.map(c=>c.id))+1,kind:'shop',part:.6}:S.conns[S.ci],was=c.db;
+ for(const k of['name','type','host','port','db','user'])c[k]=$('f-'+k).value.trim();
+ if(!c.dbs)c.dbs=[c.db];else if(!c.dbs.includes(c.db)){
+  c.dbs[c.dbs.indexOf(was)]=c.db;const a=c.id+'/'+was,b=c.id+'/'+c.db;for(const o of[S.ws,dbs])if(o[a]){o[b]=o[a];delete o[a]}if(c.sets?.[was]){c.sets[c.db]=c.sets[was];delete c.sets[was]}S.edits.forEach(e=>{if(e.k===a)e.k=b});S.mru=S.mru?.map(k=>k===a?b:k);
+ }
+ c.prod=$('f-prod').checked;c.ssh={on:$('f-ssh').checked};for(const k of SSH)c.ssh[k]=$('f-ssh'+k).value.trim();
+ if(isNew){S.conns.push(c);S.ci=S.conns.length-1}closeForm();return true;
+}
+/* Every open connection keeps its own tabs in S.ws, so switching is instant and loses nothing */
+const stash=()=>{if(S.conn)S.ws[S.conn]={tabs:S.tabs,at:S.at}};
+function connect(c){
+ if(!c||busy)return;if(!c.key)c=lastSpot(c);
+ if(c.key===S.conn||S.ws[c.key])return enter(c);
+ busy=c.id;S.conn?stat():drawConns();setTimeout(()=>{busy=0;enter(c)},live(c)?150:550);
+}
+function enter(c){
+ closeForm();stash();const w=S.ws[c.key]??={tabs:[],at:0},own=S.conns.find(x=>x.id===c.id);own.last=c.db;S.conn=c.key;if(c.db)S.mru=[c.key,...(S.mru||[]).filter(x=>x!==c.key)];else $('work').dataset.side='open';S.tabs=w.tabs;S.at=w.at;S.ci=S.conns.indexOf(own);show();
+ if(S.tabs.length)focusMain();else{$('tlist').focus();seeSide()}
+}
+function home(){stash();S.conn=null;S.tabs=[];S.at=0;show()}
+/* Redraw only on change: a redraw between mousedown and click would swallow the click */
+const put=(id,h)=>{const e=$(id);if(e.put!==h)e.innerHTML=e.put=h};
+const tone=c=>c.prod?['bg-error/15 text-error','status-error']:['bg-success/15 text-success','status-success'];
+function show(){
+ const w=!!S.conn;$('conns').hidden=w;$('work').hidden=!w;
+ if(w){const c=conn();for(const i of['cname','mname']){$(i).textContent=c.name;$(i).classList.toggle('text-error',!!c.prod)}$('cdb').textContent=c.dbs.length>1?c.db||'No database open':'';$('dbname').title=c.name+(c.prod?', production':'');draw();if($('pal').open)drawPal()}else{drawConns();$('clist').focus({preventScroll:true});$('clist').querySelector('.on')?.scrollIntoView({block:'nearest'})}
+}
+
+/* ---------- query engine: enough SQL for a demo ---------- */
+function where(str,cs){
+ return str.split(/\s+and\s+/i).map(x=>{
+  const b=x.trim().match(/^(not\s+)?(\w+)$/i),j=b?cs.findIndex(c=>c.n===b[2].toLowerCase()&&/^bool/.test(c.t)):-1;if(j>=0)return r=>r[j]===!b[1];
+  const m=x.trim().match(/^(\w+)\s*(>=|<=|<>|!=|=|>|<|\bi?like\b|\bis\s+not\b|\bis\b)\s*(.+)$/i);if(!m)throw Error(`Cannot read condition "${x.trim()}"`);
+  const i=cs.findIndex(c=>c.n===m[1].toLowerCase());if(i<0)throw Error(`Column "${m[1]}" does not exist`);
+  const op=m[2].toLowerCase().replace(/\s+/,' '),raw=m[3].trim().replace(/^'(.*)'$/,'$1'),num=cs[i].num;
+  if(op==='is')return r=>r[i]===null;if(op==='is not')return r=>r[i]!==null;
+  if(op.endsWith('like')){const re=new RegExp('^'+raw.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/%/g,'.*').replace(/_/g,'.')+'$','i');return r=>r[i]!==null&&re.test(r[i])}
+  const v=num?Number(raw):raw;if(num&&Number.isNaN(v))throw Error(`"${raw}" is not a number`);
+  return r=>{const a=r[i]===null?null:num?r[i]:String(r[i]);return a!==null&&({'=':a===v,'!=':a!==v,'<>':a!==v,'>':a>v,'<':a<v,'>=':a>=v,'<=':a<=v})[op]};
+ });
+}
+const cmp=(i,desc)=>(a,b)=>{const x=a[i],y=b[i];return x===y?0:x===null?1:y===null?-1:(x>y?1:-1)*(desc?-1:1)};
+function run(sql,D=db()){
+ const q=sql.replace(/--.*$/gm,'').replace(/\s+/g,' ').trim().replace(/;$/,'').trim();
+ const m=q.match(/^select (.+?) from (?:public\.)?(\w+)(?: where (.+?))?(?: group by (\w+))?(?: order by (\w+)(?: (asc|desc))?)?(?: limit (\d+))?$/i);
+ if(!m)throw Error('Cannot run this query. Supported: SELECT … FROM one table, with WHERE, GROUP BY, ORDER BY and LIMIT.');
+ const[,sel,tn,wh,gr,or,dir,lim]=m,t=D[tn.toLowerCase()];if(!t)throw Error(`Table "${tn}" does not exist`);if(t.data?.err)throw Error(t.data.err);
+ const ix=n=>{const i=t.cols.findIndex(c=>c.n===n.toLowerCase());if(i<0)throw Error(`Column "${n}" does not exist`);return i};
+ let rows=t.rows;if(wh)for(const f of where(wh,t.cols))rows=rows.filter(f);
+ const parts=sel.trim()==='*'?t.cols.map(c=>c.n):sel.split(',').map(x=>x.trim());
+ const ps=parts.map(x=>{const a=x.match(/^(count|sum|avg|min|max)\((\*|\w+)\)(?: as (\w+))?$/i);if(a)return{f:a[1].toLowerCase(),i:a[2]==='*'?-1:ix(a[2]),c:{n:a[3]||a[1].toLowerCase(),t:'numeric',num:true}};const y=x.match(/^(\w+)(?: as (\w+))?$/i);if(!y)throw Error(`Cannot read "${x}"`);const i=ix(y[1]);return{i,c:y[2]?{...t.cols[i],n:y[2].toLowerCase()}:t.cols[i]}});
+ let out;
+ if(gr||ps.some(p=>p.f)){
+  const g=new Map();if(gr){const i=ix(gr);rows.forEach(r=>g.has(r[i])?g.get(r[i]).push(r):g.set(r[i],[r]))}else g.set(0,rows);
+  for(const p of ps)if(!p.f&&t.cols[p.i].n!==gr?.toLowerCase())throw Error(`Column "${p.c.n}" must appear in GROUP BY`);
+  out=[...g.values()].map(rs=>ps.map(p=>{if(!p.f)return rs[0][p.i];const v=p.i<0?rs:rs.map(r=>r[p.i]).filter(x=>x!==null);if(p.f==='count')return v.length;if(!v.length)return null;if(p.f==='min'||p.f==='max')return v.reduce((a,b)=>(p.f==='min'?b<a:b>a)?b:a);const s=v.reduce((a,b)=>a+Number(b),0);return+(p.f==='sum'?s:s/v.length).toFixed(2)}));
+  if(or){const i=ps.findIndex(p=>p.c.n===or.toLowerCase());if(i<0)throw Error(`Column "${or}" is not in the result`);out.sort(cmp(i,/desc/i.test(dir)))}
+ }else{if(or)rows=[...rows].sort(cmp(ix(or),/desc/i.test(dir)));out=rows.map(r=>ps.map(p=>r[p.i]))}
+ const total=out.length;return{cols:ps.map(p=>p.c),rows:out.slice(0,Math.min(lim??Infinity,cfg.limit)),total:Math.min(total,lim??Infinity),all:out.slice(0,lim??Infinity)};
+}
+
+/* ---------- workspace ---------- */
+const edit=(t,id,col)=>S.edits.find(e=>e.k===S.conn&&e.t===t&&e.id===id&&e.col===col),mine=()=>S.edits.filter(e=>e.k===S.conn);
+function view(){
+ const t=tab();V={cols:[],rows:[],total:0};if(!t||t.kind==='code'||t.kind==='new')return;
+ if(t.kind==='query'){if(t.res)V=t.res;return}
+ const t0=performance.now(),T=db()[t.name].view?db()[t.name].data:db()[t.name];let rows=T.rows;t.err=T.err||'';if(t.err)return;
+ if(t.filter.trim())try{
+  if(/^\w+\s*(>=|<=|<>|!=|=|>|<|\bi?like\b|\bis\b)/i.test(t.filter.trim()))for(const f of where(t.filter,T.cols))rows=rows.filter(f);
+  else{const q=t.filter.trim().toLowerCase();rows=rows.filter(r=>r.some(v=>v!==null&&String(v).toLowerCase().includes(q)))}
+ }catch(e){t.err=e.message;rows=[]}
+ if(t.sort)rows=[...rows].sort(cmp(t.sort[0],t.sort[1]));
+ V={cols:T.cols,rows:rows.slice(0,cfg.limit),total:rows.length,all:rows};
+ /* Timed when something is really read again, not on every redraw */
+ const mk=[t.name,t.filter,t.sort,cfg.limit].join('|');if(t.mk!==mk){t.mk=mk;t.ms=performance.now()-t0}
+}
+const DOT={paid:'status-success',shipped:'status-info',pending:'status-warning',refunded:'status-error',active:'status-success',finished:'status-info',cancelled:'status-error'};
+function cell(v,c,r,t){
+ const e=t.kind==='table'&&edit(t.name,r[0],c.n);if(e)v=e.val;
+ const k=(c.num?'n ':'')+(v===null?'nul ':'')+(c.fk&&t.kind==='table'?'fk ':'')+(e?'dirty':'');
+ const go=c.fk&&t.kind==='table'&&v!==null?`<button class="go ${c.num?'left-1':'right-1'}" data-go tabindex="-1" title="Open ${esc(c.fk)} ${esc(v)} (O)" aria-label="Open ${esc(c.fk)} ${esc(v)}"><svg class="size-2.5" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 8l6-6M3 2h5v5"/></svg></button>`:'';
+ return`<td class="${k}">${v===null?esc(cfg.nul)||'&nbsp;':c.n==='status'&&DOT[v]?`<span class="status ${DOT[v]} mr-2"></span>${esc(v)}`:esc(v)}${go}</td>`;
+}
+/* Databases show only on a server that has several. Unfolded until one is picked, then as the user left them. */
+const DBS=['Databases','db'],isOpen=h=>h===DBS[0]?noDb()||(cfg.open[h]??conn().dbs.length<=8):!!cfg.open[h],secs=()=>noDb()?[DBS]:conn().dbs.length>1?[DBS,...SECTIONS]:SECTIONS;
+const SECTIONS=[['Tables','table'],['Views','view'],['Functions','function'],['Procedures','procedure'],['Triggers','trigger']];
+const listOf=k=>k==='db'?conn().dbs.map(n=>{const u=S.edits.filter(e=>e.k===conn().id+'/'+n).length;return{k,n,r:u?u+' unsaved':''}}):k==='table'?Object.keys(db()).map(n=>({k,n,r:db()[n].rows.length})):k==='view'?db().$.views.map(v=>({k,n:v.n,r:''})):code().filter(x=>x.k===k).map(x=>({k,n:x.n,r:x.on||x.r||''}));
+/* Headings are rows too, so a section can be folded from the keyboard */
+function side(){return secs().flatMap(([h,k])=>{const l=listOf(k);return[{h,hk:k,c:l.length},...(isOpen(h)?l:[])]})}
+const kindOf=t=>!t?'':t.kind==='code'?t.ck:t.kind==='table'?(isView(t)?'view':'table'):'';
+let sideAt='';
+function drawSide(){
+ const l=side(),t=tab(),k=kindOf(t),at=S.conn+k+t?.name;
+ if(at!==sideAt){sideAt=at;const h=SECTIONS.find(x=>x[1]===k)?.[0];let i=l.findIndex(x=>x.k===k&&x.n===t?.name);if(i<0&&h)i=l.findIndex(x=>x.h===h);ti=i<0?l.findIndex(x=>x.h===(noDb()?DBS[0]:'Tables'))+1:i}
+ ti=Math.max(0,Math.min(ti,l.length-1));
+ $('tlist').innerHTML=l.map((x,i)=>{
+  const on=`role="option" aria-selected="${i===ti}"`,c=`${i===ti?'on ':''}flex items-center gap-2 px-3.5 py-1 pointer-coarse:py-3 text-[13px] aria-selected:bg-base-300 group-focus:aria-selected:bg-primary/20`;
+  if(x.h)return`<div class="${c} group/s ${i&&(isOpen(x.h)||isOpen(l.slice(0,i).findLast(y=>y.h).h))?'mt-3':''} text-base-content/60" data-sec="${x.h}" ${on} aria-expanded="${!!isOpen(x.h)}">${x.h}<svg class="w-2 flex-none ${isOpen(x.h)?'':'-rotate-90'}" viewBox="0 0 8 5" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M1 1l3 3 3-3"/></svg><span class="ml-auto font-mono text-base-content/50 ${x.hk==='db'?'':'group-hover/s:hidden group-aria-selected/s:hidden'}">${isOpen(x.h)?'':x.c}</span>${x.hk==='db'?'':`<button class="hidden place-items-center size-5 -my-0.5 ml-auto rounded text-base leading-none group-hover/s:grid group-aria-selected/s:grid hover:bg-base-content/15" data-new="${x.hk}" tabindex="-1" title="New ${x.hk} (N)" aria-label="New ${x.hk}">+</button>`}</div>`;
+  return`<div class="${c} group/i font-mono ${(x.k==='db'?conn().db===x.n:k===x.k&&t.name===x.n)?'text-primary':''}" data-t="${x.n}" data-k="${x.k}" title="${x.n}" ${on}><span class="flex-1 truncate">${x.n}</span><span class="flex-none max-w-[45%] truncate text-base-content/50 ${x.k==='table'?'group-hover/i:hidden':''}">${x.r}</span>${x.k==='table'?`<button class="hidden group-hover/i:grid place-items-center size-5 -my-0.5 rounded hover:bg-base-content/15" data-str="${x.n}" tabindex="-1" title="Edit structure (E)" aria-label="Edit structure of ${x.n}"><svg class="size-3" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.500l2.500 2.500L4 10.500l-3 .5.500-3z"/></svg></button>`:''}</div>`}).join('');
+}
+const seeSide=()=>$('tlist').querySelector('.on')?.scrollIntoView({block:'nearest'});
+function fold(h,shut=isOpen(h)){if(shut&&noDb())return;cfg.open[h]=!shut;applyCfg();ti=side().findIndex(x=>x.h===h);drawSide();seeSide()}
+function openItem(e,fresh){if(!e)return;if(e.dataset.sec)return fold(e.dataset.sec);const{t,k}=e.dataset;if(k==='db')return connect(spot(conn().id+'/'+t));k==='table'||k==='view'?openTable(t,undefined,'data',fresh):openCode(k,t)}
+function openCode(k,n){
+ let i=S.tabs.findIndex(t=>t.kind==='code'&&t.ck===k&&t.name===n);
+ if(i<0){i=S.tabs.length?S.at+1:0;S.tabs.splice(i,0,{kind:'code',ck:k,name:n,r:0,c:0})}
+ S.at=i;delete $('work').dataset.side;draw();$('grid').scrollTop=0;focusMain();
+}
+/* Where a routine or trigger leads: the function it calls, its table, or the triggers that use it */
+function links(t){
+ const x=t?.kind==='code'&&routine(t.ck,t.name);if(!x)return[];
+ if(x.k==='trigger')return[...(x.fn?[{w:'calls',k:'function',n:x.fn}]:[]),{w:'on',k:'table',n:x.on}];
+ return code().filter(y=>y.fn===x.n&&x.k==='function').map(y=>({w:'used by',k:'trigger',n:y.n}));
+}
+const goLink=l=>l.k==='table'?openTable(l.n):openCode(l.k,l.n);
+const defOf=t=>t?.kind==='code'?t.sql!=null?'':routine(t.ck,t.name)?.sql||'':isView(t)&&t.view==='structure'?db()[t.name].sql:'';
+const clip=x=>navigator.clipboard?.writeText(x).then(()=>toast('Copied'),()=>toast('The browser blocked copying'));
+const codeBox=(x,l=[])=>`${l.length?`<div class="flex flex-wrap gap-x-5 gap-y-1 px-4 pt-3 text-[13px] text-base-content/60">${l.map(y=>`<span>${y.w} <a class="link link-hover text-info font-mono" data-t="${y.n}" data-k="${y.k}">${y.n}</a></span>`).join('')}</div>`:''}<pre class="px-4 py-3 font-mono text-[13px] leading-[21px] select-text">${paint(x)}</pre>`;
+function drawTabs(){
+ $('tabs').innerHTML=S.tabs.map((x,i)=>{const[n,f]=tabLabel(x);return`<div class="tab group/tab flex-none gap-1 pl-4 pr-1.5 font-mono text-[13px] border-r border-base-content/10 ${i===S.at?'tab-active bg-base-100 shadow-[inset_0_2px_var(--color-primary)]':''}" data-tab="${i}">${esc(n)}${f?`<span class="truncate max-w-48 text-base-content/55 ml-1" title="${esc(f)}">${esc(f)}</span>`:''}<button class="grid place-items-center size-5 rounded text-base leading-none text-base-content/60 hover:bg-base-content/15 hover:text-base-content ${i===S.at?'':'opacity-0 group-hover/tab:opacity-100'} pointer-coarse:opacity-100" data-x="${i}" tabindex="-1" title="Close (X)" aria-label="Close ${esc(x.name)}">×</button></div>`}).join('');
+ $('tabs').querySelector('.tab-active')?.scrollIntoView({block:'nearest',inline:'nearest'});
+}
+function setView(v){const t=tab();t.view=v;draw();$('grid').focus()}
+function drawVw(){
+ const t=tab(),on=t?.kind==='table',ex=canExport()||!!xp;$('vw').hidden=!on&&!ex;
+ put('vw',(on?[['data','Data'],['structure',isView(t)?'Definition':'Structure']].map(([v,n])=>`<button class="px-2 h-6 rounded text-[13px] text-base-content/60 hover:text-base-content aria-pressed:bg-base-300 aria-pressed:text-base-content" data-view="${v}" aria-pressed="${t.view===v}" tabindex="-1" title="${n} (D)">${n}</button>`).join(''):'')+(ex?`<button class="flex items-center gap-1.5 px-2 h-6 rounded text-[13px] text-base-content/60 hover:text-base-content aria-expanded:bg-base-300 aria-expanded:text-base-content ${on?'ml-1.5':''}" data-do="export" aria-expanded="${!!xp}" tabindex="-1" title="Export to CSV or SQL (${M}E)"><svg class="size-3" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 1v6.500M3.500 5L6 7.500 8.500 5M1.500 10.500h9"/></svg>Export</button>`:''));
+}
+function draw(){
+ const t=tab();if(t)t.form=null;drawSide();
+ drawTabs();
+ $('tool').hidden=!(t?.kind==='table'&&t.view==='data'&&(t.filter||t.fopen));const full=t?.kind==='code'&&t.sql!=null;$('ed').hidden=t?.sql==null;$('ed').toggleAttribute('data-full',full);$('below').hidden=full;
+ if(t?.kind==='table'){$('tool').innerHTML=`<input id="filter" class="input input-sm flex-1 font-mono text-[13px]" aria-label="Filter rows" placeholder="Filter: any text, or status = paid and total > 50" value="${esc(t.filter)}">`}
+ else if(t?.sql!=null){$('tool').innerHTML='';if($('sql').value!==t.sql){const n=t.sql.length;$('sql').value=t.sql;$('sql').setSelectionRange(...(t.cur||[n,n]))}hl()}
+ drawGrid();
+}
+function drawGrid(){
+ const t=tab(),g=$('grid');view();drawRuns();drawVw();
+ if(!t)g.innerHTML=`<div class="grid h-full place-content-center justify-items-center gap-1.5 text-base-content/50"><p>Pick a ${noDb()?'database':'table'} on the left, or press ${M}K</p></div>`;
+ else if(t.err)g.innerHTML=`<div class="alert alert-error alert-soft m-3 font-mono text-[13px]">${esc(t.err)}</div>`;
+ else if(t.kind==='query'&&!t.res)g.innerHTML=`<div class="p-8 text-base-content/60">Press ${M}Enter to run the query.</div>`;
+ else if(t.kind==='code'&&t.sql!=null)g.innerHTML='';
+ else if(defOf(t))g.innerHTML=codeBox(defOf(t),links(t));
+ else if(t.kind==='new')drawNew();
+ else if(t.view==='structure')drawStruct();
+ else{
+  t.r=Math.max(0,Math.min(t.r,V.rows.length-1));t.c=Math.max(0,Math.min(t.c,V.cols.length-1));
+  const W=widths(t);
+  g.innerHTML=`<table class="table table-pin-rows data ${W?'sized':''}" ${W?`style="width:${W.reduce((a,b)=>a+b,0)}px"`:''}>${W?`<colgroup>${W.map(w=>`<col style="width:${w}px">`).join('')}</colgroup>`:''}<thead><tr>${V.cols.map((c,i)=>`<th data-h="${i}"><div class="rs right-0" data-rs="${i}"></div>${esc(c.n)}<small class="ml-1.5 text-xs font-normal text-base-content/50">${t.sort?.[0]===i?(t.sort[1]?'↓':'↑'):c.t}</small></th>`).join('')}</tr></thead><tbody>${V.rows.map(r=>`<tr>${r.map((v,i)=>cell(v,V.cols[i],r,t)).join('')}</tr>`).join('')}</tbody></table>${V.rows.length?'':`<div class="p-8 text-base-content/60">${t.filter?'No rows match.':'No rows yet.'}</div>`}`;
+  cursor();
+ }
+ drawInsp();stat();
+}
+const range=()=>{const t=tab(),m=V.rows.length-1,a=Math.min(t.a??t.r,m);return[Math.min(a,t.r),Math.max(a,t.r)]};
+/* Column widths: tables remember theirs per connection, query results per tab */
+const wkey=t=>S.conn+'/'+t.name;
+const widths=t=>{const w=t.kind==='table'?cfg.w[wkey(t)]:t.w;return w?.length===V.cols.length?w:null};
+function setWidths(t,w){if(t.kind==='table'){if(w)cfg.w[wkey(t)]=w;else delete cfg.w[wkey(t)];applyCfg()}else t.w=w}
+function drawWidths(w){
+ const T=$('grid').querySelector('table');if(!T.classList.contains('sized')){T.insertAdjacentHTML('afterbegin','<colgroup>'+'<col>'.repeat(w.length)+'</colgroup>');T.classList.add('sized')}
+ [...T.querySelectorAll('col')].forEach((c,i)=>c.style.width=w[i]+'px');T.style.width=w.reduce((a,b)=>a+b,0)+'px';
+}
+const nowWidths=()=>[...$('grid').querySelectorAll('thead th')].map(h=>Math.round(h.getBoundingClientRect().width));
+function fitCol(i){
+ const t=tab(),w=nowWidths();w[i]=40;drawWidths(w);
+ w[i]=Math.min(900,Math.max(48,...[...$('grid').querySelectorAll('tr:not(.detail)')].map(r=>r.cells[i]).filter(Boolean).map(c=>c.scrollWidth+2)));drawWidths(w);setWidths(t,w);
+}
+document.addEventListener('mousedown',e=>{if(e.target.closest('.rs')||e.target.closest('[data-x]')||(e.button===1&&e.target.closest('[data-tab],[data-t]')))e.preventDefault()});
+document.addEventListener('pointerdown',e=>{
+ const h=e.target.closest('.rs');if(!h||e.button)return;const k=h.dataset.rs,ax=k==='ed'?'clientY':'clientX',x0=e[ax];let moved=false,w,from;
+ h.setPointerCapture(e.pointerId);h.classList.add('drag');
+ if(k==='side'||k==='ed')from=k==='ed'?cfg.edh:cfg[k];else{w=nowWidths();from=w[+k]}
+ const mv=e=>{const d=e[ax]-x0;if(!moved&&Math.abs(d)<2)return;moved=true;
+  if(k==='side'){cfg.side=Math.max(150,Math.min(innerWidth*.5,from+d));applyCfg()}
+  else if(k==='ed'){cfg.edh=Math.max(60,Math.min(innerHeight*.7,from+d));applyCfg()}
+  else{w[+k]=Math.max(48,from+d);drawWidths(w)}};
+ const up=()=>{h.removeEventListener('pointermove',mv);h.classList.remove('drag');if(moved&&w)setWidths(tab(),w)};
+ h.addEventListener('pointermove',mv);h.addEventListener('lostpointercapture',up,{once:true});
+});
+/* Data rows only: an open detail is a table row too */
+const rowsOf=()=>[...$('grid').querySelector('tbody')?.rows||[]].filter(r=>!r.classList.contains('detail')),tdAt=(r,c)=>rowsOf()[r]?.cells[c];
+function cursor(){
+ const t=tab(),g=$('grid');g.querySelectorAll('.cur,tr.on,tr.sel').forEach(e=>e.classList.remove('cur','on','sel'));
+ if(t.a!=null&&V.rows.length){const[x,y]=range(),rs=rowsOf();for(let i=x;i<=y;i++)rs[i]?.classList.add('sel')}
+ const d=tdAt(t.r,t.c);if(!d)return;d.classList.add('cur');d.parentNode.classList.add('on');d.scrollIntoView({block:'nearest',inline:'nearest'});
+ if(d.offsetTop-32<g.scrollTop)g.scrollTop=d.offsetTop-32;
+}
+const isData=()=>{const t=tab();return t&&(t.kind==='query'?!!t.res:t.view==='data')&&!t.err&&V.rows.length>0};
+function move(dr,dc){const t=tab();t.r=Math.max(0,Math.min(V.rows.length-1,t.r+dr));t.c=Math.max(0,Math.min(V.cols.length-1,t.c+dc));cursor();if(dr)drawInsp();stat()}
+/* A short name for a linked row, so an id means something */
+function peek(n,id){const T=db()[n],r=T&&!T.view&&T.rows.find(r=>r[0]===id);if(!r)return null;const i=['name','title','email','code','sku','path','status'].map(k=>T.cols.findIndex(c=>c.n===k)).find(i=>i>0);return i?String(r[i]??''):''}
+function linkHtml(c,v){if(!c.fk||v===null)return'';const x=peek(c.fk,v);return x===null?`<span class="text-warning">No such row in ${esc(c.fk)}</span>`:`<button type="button" class="link link-hover text-info truncate text-left" data-to="${esc(c.fk)}" data-f="${esc(pkOf(c.fk)+' = '+v)}">${esc(x?`${c.fk} ${v}, ${x}`:`${c.fk} ${v}`)}</button>`}
+function drawInsp(anim){
+ const t=tab(),old=$('detail');old?.remove();if(!t?.insp||!['table','query'].includes(t.kind)||!isData())return;
+ const r=V.rows[t.r],tr=rowsOf()[t.r],own=t.kind==='table'&&!isView(t),D=db(),into=own?Object.keys(D).flatMap(n=>D[n].cols.map((c,i)=>c.fk===t.name&&{n,c,k:D[n].rows.filter(x=>x[i]===r[0]).length})).filter(x=>x&&x.k):[];
+ tr.insertAdjacentHTML('afterend',`<tr id="detail" class="detail"><td colspan="${V.cols.length}"><div class="sticky left-0 w-[var(--gw)] font-sans ${anim===true?'unroll':''}"><div class="overflow-hidden min-h-0"><div class="p-4 bg-base-200 grid gap-4"><div class="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-x-4 gap-y-3">${V.cols.map((c,i)=>{const e=own&&edit(t.name,r[0],c.n),v=e?e.val:r[i],s=v===null?'':esc(v);return`<div class="grid gap-1 content-start min-w-0 text-[13px]"><label for="i-${i}" class="text-base-content/60">${esc(c.n)}</label><input id="i-${i}" data-i="${i}" data-v="${s}" class="input input-sm w-full font-mono text-[13px] ${e?'input-warning':''}" ${i&&own?'':'readonly'} value="${s}" placeholder="${esc(cfg.nul)}" autocomplete="off"><div data-l="${i}" class="grid min-w-0 empty:hidden">${t.kind==='table'?linkHtml(c,v):''}</div></div>`}).join('')}</div>${into.length?`<div class="flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-base-content/60"><span>Used in</span>${into.map(x=>`<button type="button" class="link link-hover text-info" data-to="${x.n}" data-f="${esc(`${x.c.n} = ${r[0]}`)}">${x.n}, ${x.k} row${x.k>1?'s':''}</button>`).join('')}</div>`:''}</div></div></div></td></tr>`);
+ $('detail').scrollIntoView({block:'nearest'});if(tr.offsetTop-32<$('grid').scrollTop)$('grid').scrollTop=tr.offsetTop-32;
+}
+/* Updates one cell and its field in place: a full redraw here would swallow the click that caused it */
+function fieldDone(x){
+ const t=tab(),r=V.rows[t.r],i=+x.dataset.i,c=V.cols[i];setVal(r,i,x.value);const e=edit(t.name,r[0],c.n),v=e?e.val:r[i],td=tdAt(t.r,i);
+ x.value=x.dataset.v=v===null?'':v;x.classList.toggle('input-warning',!!e);$('detail').querySelector(`[data-l="${i}"]`).innerHTML=linkHtml(c,v);
+ td.outerHTML=cell(r[i],c,r,t);if(i===t.c)tdAt(t.r,i).classList.add('cur');stat();
+}
+function setVal(r,i,raw){
+ const t=tab(),c=V.cols[i],old=r[i],id=r[0];let v=raw;
+ if(raw===''&&!c.nn)v=null;
+ else if(c.num){v=Number(raw);if(raw.trim()===''||Number.isNaN(v)){toast(`${c.n} must be a number`);return}}
+ else if(/^bool/.test(c.t)){if(!/^(true|false)$/i.test(raw)){toast(`${c.n} must be true or false`);return}v=/true/i.test(raw)}
+ const e=edit(t.name,id,c.n);if(v===(e?e.val:old))return;
+ if(e)S.edits.splice(S.edits.indexOf(e),1);if(v!==old)S.edits.push({k:S.conn,t:t.name,id,col:c.n,i,old,val:v});
+}
+function editCell(){
+ const t=tab();if(t?.kind!=='table'||!isData())return t?.kind==='query'&&toast('Query results are read-only');
+ if(isView(t))return toast('Views are read-only');
+ if(!t.c)return toast('The primary key is locked');
+ const r=V.rows[t.r],d=tdAt(t.r,t.c),e=edit(t.name,r[0],V.cols[t.c].n),v=e?e.val:r[t.c];let done=false;
+ d.className='ed';d.innerHTML='<input aria-label="Edit value">';const n=d.firstChild;n.value=v===null?'':v;n.focus();n.select();
+ const end=(ok,step)=>{if(done)return;done=true;const i=t.c;if(ok)setVal(r,i,n.value);if(step)t.c=Math.max(1,Math.min(V.cols.length-1,t.c+step));const stay=document.activeElement===n;if(tab()===t)drawGrid();if(stay)$('grid').focus();if(step&&t.c!==i)editCell()};
+ n.onkeydown=x=>{if(x.metaKey||x.ctrlKey){if(x.key.toLowerCase()==='s'||x.key.toLowerCase()==='k')end(true);return}x.stopPropagation();if(x.key==='Enter'){x.preventDefault();end(true)}else if(x.key==='Escape'){x.preventDefault();end(false)}else if(x.key==='Tab'){x.preventDefault();end(true,x.shiftKey?-1:1)}};
+ n.onblur=()=>end(true);
+}
+function stat(){
+ if(!S.conn)return;const t=tab(),a=document.activeElement,n=mine().length;
+ const K=(k,l)=>`<span><kbd class="kbd kbd-sm">${k}</kbd> ${l}</span>`;
+ const h=a===$('tlist')?K('↑↓','move')+K('Enter','open')+(t?K('→','to rows'):''):a===$('sql')?t?.kind==='code'?K(M+'S','save')+K('Tab','complete')+K('Esc','cancel'):K(M+'Enter','run')+(statements(t?.sql||'').length>1?K('⇧'+M+'Enter','run all'):'')+K('Tab','complete')+K('Esc','to results'):a===$('grid')&&t?.kind==='table'&&t.view==='structure'&&!isView(t)?K('Enter','edit')+K('N','new')+K('⌫','drop')+K('D','data'):a===$('grid')&&isData()&&t.kind==='table'?(isView(t)?'':K('Enter',t.insp?'edit fields':'edit'))+(V.cols[t.c]?.fk?K('O','open '+V.cols[t.c].fk):'')+K('Space',t.insp?'close detail':'row detail')+K('F','filter')+K('D',isView(t)?'definition':'structure'):defOf(t)?(links(t)[0]?K('O','open '+links(t)[0].n):'')+K('E','edit')+K('Y','copy')+(isView(t)?K('D','data'):''):a===$('grid')&&t?.kind==='table'?K('D',isView(t)?'definition':'structure')+K('?','shortcuts'):K('?','shortcuts');
+ put('sl',(n?`<button class="btn btn-primary btn-xs" data-do="review">Review ${n} change${n>1?'s':''} ${M}S</button>`:'')+(t&&(t.kind==='table'||t.res)&&t.view!=='structure'?`<span>${t.a!=null&&V.rows.length?`${range()[1]-range()[0]+1} selected, `:''}${V.rows.length} of ${V.total} rows</span><span>${took(t.ms||0)}</span>`:''));put('sr',K(M+'K','commands')+h+K('⇧0','connections'));syncXp();
+}
+function focusMain(){const t=tab();if(!S.conn)$('clist').focus();else if(t?.kind==='query'&&!t.res||t?.kind==='code'&&t.sql!=null)$('sql').focus();else if(t?.kind==='new')$('t-name')?.focus();else $('grid').focus()}
+/* Reuses a tab unless asked for a fresh one. A filtered tab is never overwritten by a jump from elsewhere. */
+function openTable(n,filter,vw='data',fresh=false){
+ const is=f=>S.tabs.findIndex(t=>t.kind==='table'&&t.name===n&&f(t));let i=-1;
+ if(!fresh){
+  if(filter!==undefined){i=is(t=>t.filter===filter);if(i<0)i=is(t=>!t.filter)}
+  else i=tab()?.kind==='table'&&tab().name===n?S.at:is(()=>true);
+ }
+ if(i<0){i=S.tabs.length?S.at+1:0;S.tabs.splice(i,0,{kind:'table',name:n,view:vw,filter:'',sort:null,r:0,c:0})}
+ S.at=i;const t=tab();t.view=vw;if(filter!==undefined&&t.filter!==filter){t.filter=filter;t.r=0;t.a=null}
+ delete $('work').dataset.side;draw();focusMain();
+}
+function setFilter(f){const t=tab();t.filter=f;t.fopen=false;t.view='data';t.r=0;t.a=null;draw();focusMain()}
+function again(){const t=tab();if(t?.kind!=='table')return;openTable(t.name,undefined,'data',true);openFilter()}
+/* orders, orders 2, or the filter when there is one */
+function tabLabel(x){
+ if(x.kind==='code')return[x.name,x.ck];if(x.kind!=='table')return[x.name,''];if(x.filter.trim())return[x.name,x.filter.trim()];
+ const same=S.tabs.filter(t=>t.kind==='table'&&t.name===x.name&&!t.filter.trim()),k=same.indexOf(x);return[x.name,k>0?String(k+1):''];
+}
+function openQuery(sql,go){if(needDb())return;S.tabs.push({kind:'query',name:'Query '+S.n++,sql:sql||`select status, count(*), sum(total)\nfrom orders\ngroup by status\norder by count desc`,r:0,c:0});if(!sql&&conn().kind!=='shop')tab0().sql=conn().kind==='school'?'select status, count(*)\nfrom enrollments\ngroup by status\norder by count desc':'select name, count(*)\nfrom events\ngroup by name\norder by count desc';S.at=S.tabs.length-1;draw();$('sql').focus();if(go)runTab()}
+
+const tab0=()=>S.tabs[S.tabs.length-1];
+function openFilter(){const t=tab();if(t?.kind!=='table')return;t.view='data';t.fopen=true;draw();$('filter').focus();$('filter').select()}
+const lastShut=()=>(S.shut||[]).findLastIndex(x=>x.k===S.conn);
+function reopen(){const n=lastShut();if(n<0)return toast('No closed tab');const{t,i}=S.shut.splice(n,1)[0];if(!exists(t))return toast(`${t.name} no longer exists`);S.tabs.splice(i,0,t);S.at=Math.min(i,S.tabs.length-1);draw();focusMain()}
+function closeOthers(){for(let i=S.tabs.length-1;i>=0;i--)if(i!==S.at)closeTab(i)}
+function closeTab(i=S.at){if(!S.tabs[i])return;const via=i===S.at&&S.tabs[i].via;(S.shut??=[]).push({k:S.conn,t:S.tabs.splice(i,1)[0],i});if(S.shut.length>20)S.shut.shift();if(i<S.at||S.at>=S.tabs.length)S.at=Math.max(0,S.at-1);const j=via?S.tabs.findIndex(t=>t.uid===via):-1;if(j>=0)S.at=j;draw();S.tabs.length?focusMain():$('tlist').focus()}
+function follow(){const t=tab();if(t?.kind!=='table'||!isData())return;const c=V.cols[t.c],r=V.rows[t.r];if(!c.fk)return toast('Not a foreign key');const e=edit(t.name,r[0],c.n),v=e?e.val:r[t.c];if(v===null)return toast('No linked row');goTo(c.fk,pkOf(c.fk)+' = '+v)}
+/* A jump opens its own tab. Closing that tab returns to where the jump started. */
+function goTo(n,f){const a=tab(),i=S.tabs.findIndex(t=>t.kind==='table'&&t.name===n&&t.filter===f);if(i>=0){S.at=i;tab().view='data';draw();return focusMain()}a.uid??=S.uid=(S.uid||0)+1;openTable(n,f,'data',true);tab().via=a.uid}
+function copyCell(){const t=tab(),r=V.rows[t.r],x=t.kind==='table'&&edit(t.name,r[0],V.cols[t.c].n),v=x?x.val:r[t.c];navigator.clipboard?.writeText(v===null?'':String(v)).then(()=>toast('Copied'),()=>toast('The browser blocked copying'))}
+function sortBy(i){const t=tab();if(t?.kind!=='table'||t.view!=='data')return;t.sort=t.sort?.[0]!==i?[i,false]:t.sort[1]?null:[i,true];t.c=i;t.a=null;drawGrid()}
+
+/* ---------- SQL editor ---------- */
+const KW='select from where group by order limit and as asc desc count sum avg min max like ilike is not null'.split(' ');
+const KW2=new Set([...KW,...'create or replace view function procedure trigger returns return language stable as begin end if then declare into insert update delete set before after for each row execute on left join raise exception found reads sql data interval in new alter table default add column constraint foreign key references index unique primary rename to type using drop no action cascade restrict generated by identity values change auto_increment'.split(' ')]);
+const paint=x=>x.split(/(--.*|'[^']*'?|\b\w+\b)/).map(x=>/^--/.test(x)?`<span class="text-base-content/50">${esc(x)}</span>`:/^'/.test(x)?`<span class="text-warning">${esc(x)}</span>`:KW2.has(x.toLowerCase())?`<span class="text-accent">${x}</span>`:/^\d+$/.test(x)?`<span class="text-info">${x}</span>`:esc(x)).join('');
+function hl(){
+ const x=$('sql').value,t=tab(),p=$('sql').selectionStart;if(t?.sql===x)t.cur=[p,$('sql').selectionEnd];
+ const l=t?.kind==='query'?statements(x):[],c=l.length>1?atCursor(l,p):null;
+ $('hl').innerHTML=(c?paint(x.slice(0,c.a))+'<span class="stmt">'+paint(x.slice(c.a,c.b))+'</span>'+paint(x.slice(c.b)):paint(x))+'\n';$('hl').scrollTop=$('sql').scrollTop;sug();
+}
+function words(){
+ const s=$('sql'),w=s.value.slice(0,s.selectionStart).match(/\w+$/)?.[0].toLowerCase();if(!w)return[w,[]];
+ const D=db(),N=[...Object.keys(D),...db().$.views.map(v=>v.n)],used=N.filter(t=>new RegExp('\\b'+t+'\\b','i').test(s.value)),cs=(used.length?used:N).flatMap(t=>D[t].cols.map(c=>c.n));
+ return[w,[...new Set([...N,...cs,...KW])].filter(x=>x.startsWith(w)&&x!==w).slice(0,6)];
+}
+function sug(){if(tab()?.kind==='code'&&tab().err)return void($('sug').innerHTML=`<span class="text-error" role="alert">${esc(tab().err)}</span>`);const[,l]=words();$('sug').innerHTML=l.length?l.map((x,i)=>`<button class="btn btn-xs font-mono" data-w="${x}">${x}</button>${i?'':'<kbd class="kbd kbd-sm">Tab</kbd>'}`).join(''):'<span class="text-base-content/60">Start typing a table or column, Tab completes it</span>'}
+function complete(x){const s=$('sql'),[w]=words(),p=s.selectionStart;s.setRangeText(x,p-(w?.length||0),p,'end');tab().sql=s.value;s.focus();hl()}
+
+/* ---------- schema: every change is a list of SQL statements plus what it does ---------- */
+const my=()=>conn().type==='MySQL',NAME=/^[a-z_]\w*$/i,word=(x,w)=>new RegExp(`\\b${w}\\b`,'i').test(x);
+const pkOf=n=>db()[n]?.cols[0]?.n||'id',flag=(id)=>$(id).checked,val=id=>$(id).value.trim();
+const checkName=(n,what)=>{if(!n)throw Error(`${what} needs a name`);if(!NAME.test(n))throw Error('Names can use letters, numbers and _')};
+const colSql=(c,pk)=>`${c.n} ${c.t}`+(pk?(NUM.test(c.t)?my()?' not null auto_increment':' generated by default as identity':'')+' primary key':(c.nn?' not null':'')+(c.d?` default ${c.d}`:''));
+const fkSql=(c,ref=pkOf(c.fk))=>`constraint ${c.fkn} foreign key (${c.n}) references ${c.fk} (${ref})${c.del&&c.del!=='no action'?' on delete '+c.del:''}`;
+const idxSql=(n,x)=>`create ${x.u?'unique ':''}index ${x.n} on ${n} (${x.c.join(', ')});`;
+const fkDrop=(n,c)=>`alter table ${n} drop ${my()?'foreign key':'constraint'} ${c.fkn};`;
+const ddlOf=(n,T=db()[n])=>`create table ${n} (\n${[...T.cols.map((c,i)=>'  '+colSql(c,!i)),...T.cols.filter(c=>c.fk).map(c=>'  '+fkSql(c,c.fk===n?T.cols[0].n:undefined))].join(',\n')}\n);`+(T.idx.length?'\n\n'+T.idx.map(x=>idxSql(n,x)).join('\n'):'');
+const TYPES='int2 int4 int8 smallint integer int bigint tinyint numeric decimal real float double text varchar char bool boolean date time timestamp timestamptz datetime uuid json jsonb inet bytea'.split(' ');
+function checkType(t){const b=t.match(/^([a-z]\w*)(\(\d+(, ?\d+)?\))?$/i);if(!b||!TYPES.includes(b[1].toLowerCase()))throw Error(t?`Unknown type "${t}"`:'Choose a type')}
+const stamp=()=>{const d=new Date,z=n=>String(n).padStart(2,'0');return`${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`};
+function conv(v,t){
+ if(v===null)return v;const b=t.toLowerCase().match(/^\w+/)[0],len=t.match(/\((\d+)/)?.[1];
+ if(NUM.test(b)){const n=typeof v==='boolean'?+v:Number(v);if(v===''||Number.isNaN(n))throw Error(`"${v}" is not a number`);return/int/.test(b)?Math.round(n):n}
+ if(b.startsWith('bool')){if(!/^(true|false|t|f|1|0)$/i.test(v))throw Error(`"${v}" is not true or false`);return/^(t|1)/i.test(v)}
+ if(/^(date|timestamp)/.test(b)&&Number.isNaN(Date.parse(v)))throw Error(`"${v}" is not a date`);
+ if(/char$/.test(b)&&len&&String(v).length>+len)throw Error(`"${v}" is longer than ${len} characters`);
+ return String(v);
+}
+function defVal(d,t){
+ if(!d||/^null$/i.test(d))return null;if(/^(now\(\)|current_timestamp)$/i.test(d))return conv(stamp(),t);
+ const q=d.match(/^'(.*)'$/);if(q)return conv(q[1],t);if(/^(-?\d+(\.\d+)?|true|false)$/i.test(d))return conv(d,t);
+ throw Error("Default must be a value such as 0, 'text', true or now()");
+}
+/* Views that read a table (and column), including views built on those views */
+function viewsOn(n,col){
+ const l=db().$.views,out=l.filter(v=>v.n!==n&&word(v.sql,n)&&(!col||word(v.sql,col)));
+ for(let i=0;i<out.length;i++)for(const v of l)if(!out.includes(v)&&v.n!==out[i].n&&word(v.sql,out[i].n))out.push(v);
+ return out.reverse();
+}
+const drop=(l,x)=>{const i=l.indexOf(x);if(i>=0)l.splice(i,1)};
+const trgDrop=x=>`drop trigger ${x.n}${my()?'':' on '+x.on};`;
+
+/* Runs a change. Production, and anything that deletes, shows the SQL first. */
+function change({title,sql,note='',danger,go='Save',run,done}){
+ const c=conn(),ask=c.prod&&cfg.confirm;
+ const fin=()=>{const t=tab();run();const keep=S.tabs.filter(exists);if(t)t.form=null;S.tabs.splice(0,S.tabs.length,...keep);S.at=Math.max(0,keep.includes(t)?keep.indexOf(t):Math.min(S.at,keep.length-1));S.edits=S.edits.filter(e=>e.k!==S.conn||db()[e.t]?.cols.some(c=>c.n===e.col));
+  if($('dlg').open)$('dlg').close();draw();if(document.activeElement!==$('tlist'))focusMain();toast(done)};
+ if(!danger&&!ask)return fin();
+ modal(`<form class="grid gap-4" id="chg"><h2 class="text-lg font-semibold">${esc(title)}</h2><pre class="p-3 rounded-field bg-base-100 font-mono text-[13px] leading-relaxed overflow-auto max-h-60">${paint(sql.join('\n'))}</pre>${note}${ask?`<label class="grid gap-1.5 text-error">This is production. Type ${esc(c.db)} to confirm<input class="input w-full text-base-content" id="sure" autocomplete="off"></label>`:''}<div class="flex items-center gap-2"><span class="flex-1"></span><button class="btn btn-sm" type="button" data-do="close">Cancel</button><button class="btn ${danger?'btn-error':'btn-primary'} btn-sm" id="apply" ${ask?'disabled':''}>${esc(go)}</button></div></form>`);
+ if(ask){$('sure').focus();$('sure').oninput=e=>$('apply').disabled=e.target.value!==c.db}else $('apply').focus();
+ $('chg').onsubmit=e=>{e.preventDefault();if(!$('apply').disabled)fin()};
+}
+const exists=t=>t.kind==='table'?!!db()[t.name]:t.kind==='code'?t.sql!=null||!!routine(t.ck,t.name):true;
+
+/* Drops an object and whatever cannot live without it, each as its own statement */
+function dropObj(k,n,col){
+ const o=db(),sql=[],also=[],runs=[],T=o[n];let what=`${k} ${n}`,count='';
+ const views=l=>{for(const v of l){sql.push(`drop view ${v.n};`);also.push('view '+v.n);runs.push(()=>dropView(o,v))}};
+ const trig=x=>{sql.push(trgDrop(x));also.push('trigger '+x.n);runs.push(()=>drop(o.$.code,x))};
+ if(k==='table'){
+  views(viewsOn(n));
+  for(const m in o)if(m!==n)for(const c of o[m].cols)if(c.fk===n){sql.push(fkDrop(m,c));also.push(`foreign key ${c.fkn}`);runs.push(()=>{c.fk=undefined})}
+  for(const x of code().filter(x=>x.on===n)){also.push('trigger '+x.n);runs.push(()=>drop(o.$.code,x))}
+  sql.push(`drop table ${n};`);count=`${T.rows.length} row${T.rows.length===1?'':'s'} will be deleted.`;runs.push(()=>{delete o[n];for(const id of[S.conn])delete cfg.w[id+'/'+n];applyCfg()});
+ }else if(k==='view'){views(viewsOn(n));const v=routine('view',n);sql.push(`drop view ${n};`);runs.push(()=>dropView(o,v))}
+ else if(k==='column'){
+  const i=T.cols.findIndex(c=>c.n===col),c=T.cols[i];if(!i)return toast('The primary key cannot be dropped');what=`column ${col}`;
+  views(viewsOn(n,col));code().filter(x=>x.on===n&&word(x.sql,col)).forEach(trig);
+  if(c.fk){if(my())sql.push(fkDrop(n,c));also.push('foreign key '+c.fkn)}
+  for(const x of T.idx.filter(x=>x.c.includes(col))){also.push('index '+x.n);runs.push(()=>drop(T.idx,x))}
+  sql.push(`alter table ${n} drop column ${col};`);const f=T.rows.filter(r=>r[i]!==null).length;count=f?`${f} value${f===1?'':'s'} will be deleted.`:'';
+  runs.push(()=>{T.cols.splice(i,1);T.rows.forEach(r=>r.splice(i,1));S.tabs.forEach(t=>{if(t.name===n){t.sort=null;t.c=0}})});
+ }else if(k==='index'){const x=T.idx.find(x=>x.n===col);what='index '+col;sql.push(`drop index ${col}${my()?' on '+n:''};`);runs.push(()=>drop(T.idx,x))}
+ else if(k==='fk'){const c=T.cols.find(c=>c.fkn===col&&c.fk);what='foreign key '+col;sql.push(fkDrop(n,c));runs.push(()=>{c.fk=undefined})}
+ else{const x=routine(k,n);if(k==='function')code().filter(y=>y.fn===n).forEach(trig);sql.push(k==='trigger'?trgDrop(x):`drop ${k} ${n};`);runs.push(()=>drop(o.$.code,x))}
+ const name=k==='column'?col:n,gone=new Set(also.map(x=>x.split(' ').at(-1))),broke=/table|view|column|function|procedure/.test(k)?code().filter(x=>x.n!==n&&!gone.has(x.n)&&x.k!=='trigger'&&word(x.sql,n)&&word(x.sql,name)).map(x=>x.n):[];
+ const p=(x,c='text-base-content/60')=>x?`<p class="${c}">${esc(x)}</p>`:'';
+ change({title:`Drop ${what}?`,sql,danger:true,go:'Drop '+(k==='fk'?'foreign key':k),done:`Dropped ${what}`,run:()=>runs.forEach(f=>f()),
+  note:p(count)+p(also.length?'Also removes '+also.join(', ')+'.':'')+p(broke.length?`${broke.join(', ')} still use${broke.length>1?'':'s'} it and will fail.`:'','text-warning')});
+}
+
+/* ---------- table structure ---------- */
+const HEAD={name:'Table',column:'Columns',index:'Indexes',fk:'Foreign keys',trigger:'Triggers'},ONE={column:'column',index:'index',fk:'foreign key',trigger:'trigger'};
+function parts(n){
+ const T=db()[n];return[{k:'name',n},...T.cols.map((c,i)=>({k:'column',n:c.n,c,i})),{k:'column'},...T.idx.map(x=>({k:'index',n:x.n,x})),{k:'index'},...T.cols.filter(c=>c.fk).map(c=>({k:'fk',n:c.fkn,c})),{k:'fk'},...code().filter(x=>x.on===n).map(x=>({k:'trigger',n:x.n,x})),{k:'trigger'}];
+}
+function drawStruct(){
+ const t=tab(),l=parts(t.name),dim=x=>`<span class="truncate text-base-content/60">${esc(x)}</span>`;
+ if(t.want){const i=l.findIndex(r=>r.k===t.want[0]&&r.n===t.want[1]);if(i>=0)t.sr=i;delete t.want}
+ t.sr=Math.max(0,Math.min(t.sr??1,l.length-1));
+ $('grid').innerHTML='<div class="max-w-4xl min-w-[600px] px-1 pb-8">'+l.map((r,i)=>{
+  const c=r.c,cells=!r.n?`<span class="text-base-content/50 col-span-5">New ${ONE[r.k]}</span>`:`<span class="truncate" title="${esc(r.n)}">${r.k==='trigger'?`<a class="link link-hover text-info" data-t="${r.n}" data-k="trigger">${r.n}</a>`:esc(r.n)}</span>`+(
+   r.k==='column'?dim(c.t)+dim(c.nn||!r.i?'not null':'')+dim(c.d?'default '+c.d:'')+dim(r.i?c.fk?'→ '+c.fk:'':'primary key'):
+   r.k==='index'?`<span class="truncate col-span-3 text-base-content/60">${esc(r.x.c.join(', '))}</span>`+dim(r.x.u?'unique':''):
+   r.k==='fk'?`<span class="truncate col-span-3 text-base-content/60">${esc(c.n)} → ${esc(c.fk)}.${esc(pkOf(c.fk))}</span>`+dim(c.del==='no action'?'':'on delete '+c.del):
+   r.k==='trigger'?`<span class="truncate col-span-4 text-base-content/60">${esc(r.x.sql.match(/\b(before|after|instead of)\b.*?(?=\s+on\b)/i)?.[0]||'')}</span>`:'');
+  return`${r.k!==l[i-1]?.k?`<h3 class="px-3 pt-5 pb-1.5 text-[13px] text-base-content/60">${HEAD[r.k]}</h3>`:''}<div class="grid grid-cols-[minmax(0,2.9fr)_minmax(0,1.4fr)_minmax(0,.9fr)_minmax(0,1.7fr)_minmax(0,1.1fr)] gap-3 items-center px-3 h-[var(--row)] rounded-field font-mono text-[13px] cursor-pointer hover:bg-base-200 aria-selected:bg-base-300 group-focus/g:aria-selected:bg-primary/20" data-s="${i}" aria-selected="${i===t.sr}">${cells}</div>${t.form&&t.sr===i?formHtml(r):''}`}).join('')+`<h3 class="px-3 pt-5 text-[13px] text-base-content/60">DDL</h3></div>`;
+ $('grid').firstChild.insertAdjacentHTML('beforeend',codeBox(ddlOf(t.name)).replace('px-4','px-3'));
+}
+function pickRow(i){const t=tab(),l=$('grid').querySelectorAll('[data-s]');t.sr=Math.max(0,Math.min(i,l.length-1));l.forEach((e,i)=>e.setAttribute('aria-selected',i===t.sr));l[t.sr].scrollIntoView({block:'nearest'});if(!t.sr)$('grid').scrollTop=0;stat()}
+const FL=(l,h,c='')=>`<label class="grid gap-1 content-start ${c}"><span class="text-base-content/60">${l}</span>${h}</label>`;
+const IN=(id,v,x='')=>`<input id="${id}" class="input input-sm w-full font-mono text-[13px]" value="${esc(v)}" autocomplete="off" spellcheck="false" ${x}>`;
+const SE=(id,l,v,x='')=>`<select id="${id}" class="select select-sm w-full font-mono text-[13px]" ${x}>${l.map(o=>`<option value="${esc(o)}" ${o===v?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
+const typeList=()=>`<datalist id="types">${(my()?'int bigint varchar(255) text decimal(10,2) bool date datetime json':'int4 int8 text numeric bool date timestamptz uuid jsonb varchar(255)').split(' ').map(x=>`<option>${x}`).join('')}</datalist>`;
+function formHtml(r){
+ const c=r.c,n=tab().name,T=db()[n],pk=r.i===0;
+ const f=r.k==='name'?FL('Name',IN('z-name',n),'col-span-3'):
+  r.k==='column'?FL('Name',IN('z-name',r.n||''),'col-span-2')+FL('Type',IN('z-type',c?.t||'',`list="types" ${pk?'readonly':''}`),'col-span-2')+FL('Default',IN('z-def',c?.d||'',pk?'readonly':''),'col-span-2')+`<label class="flex items-center gap-2 col-span-6"><input type="checkbox" class="checkbox checkbox-sm checkbox-primary" id="z-null" ${c?.nn||pk?'':'checked'} ${pk?'disabled':''}>Can be empty (NULL)</label>`+typeList():
+  r.k==='index'?FL('Columns, separated by commas',IN('z-cols',r.x?.c.join(', ')||'',`placeholder="${esc(T.cols.slice(1,3).map(c=>c.n).join(', '))}"`),'col-span-3')+FL('Name',IN('z-name',r.n||'','placeholder="Filled in for you"'),'col-span-3')+`<label class="flex items-center gap-2 col-span-6"><input type="checkbox" class="checkbox checkbox-sm checkbox-primary" id="z-uniq" ${r.x?.u?'checked':''}>Unique values only</label>`:
+  FL('Column',c?IN('z-col',c.n,'readonly'):SE('z-col',T.cols.slice(1).filter(c=>!c.fk).map(c=>c.n)),'col-span-2')+FL('Points to',SE('z-ref',Object.keys(db()),c?.fk),'col-span-2')+FL('When that row is deleted',SE('z-del',['no action','restrict','cascade','set null'],c?.del),'col-span-2');
+ return`<form id="sform" class="unroll" autocomplete="off"><div class="overflow-hidden min-h-0"><div class="mt-0.5 mb-2 p-3 bg-base-200 rounded-field grid gap-3 text-[13px]"><div class="grid grid-cols-6 gap-3">${f}</div><pre id="z-sql" class="font-mono leading-[21px] whitespace-pre-wrap"></pre><p id="z-err" role="alert" class="text-error empty:hidden"></p><div class="flex items-center gap-2">${r.n&&!pk?`<button type="button" class="btn btn-ghost btn-sm text-error" data-do="droprow">Drop ${r.k==='name'?'table':ONE[r.k]}</button>`:''}<span class="flex-1"></span><button type="button" class="btn btn-sm" data-do="closerow">Cancel <kbd class="kbd kbd-xs">Esc</kbd></button><button class="btn btn-primary btn-sm" id="z-go">Save <kbd class="kbd kbd-xs text-base-content">Enter</kbd></button></div></div></div></form>`;
+}
+function openRow(){
+ const t=tab(),r=parts(t.name)[t.sr];
+ if(r.k==='trigger')return r.n?openCode('trigger',r.n):newCode('trigger');
+ if(r.k==='fk'&&!r.n&&!db()[t.name].cols.slice(1).some(c=>!c.fk))return toast('Every column already has a foreign key');
+ t.form=1;drawGrid();const f=$('sform');previewRow(true);const e=f.querySelector('input:not([readonly]),select');e.focus();e.select?.();f.scrollIntoView({block:'nearest'});
+}
+function closeRow(){tab().form=null;drawGrid();$('grid').focus()}
+function newRow(k){const t=tab();if(t.view!=='structure'){t.view='structure';draw()}const l=parts(t.name),cur=k||l[t.sr??1].k;t.sr=l.findIndex(r=>!r.n&&r.k===(cur==='name'?'column':cur));openRow()}
+function dropRow(){const t=tab(),r=parts(t.name)[t.sr];if(!r.n)return;if(r.k==='trigger')return dropObj('trigger',r.n);r.k==='name'?dropObj('table',t.name):dropObj(r.k,t.name,r.n)}
+/* Reads the open form: the SQL it would run and the change itself, or an error */
+function planRow(){
+ const t=tab(),n=t.name,o=db(),T=o[n],r=parts(n)[t.sr],sql=[],alter=`alter table ${n} `;
+ if(r.k==='name'){
+  const m=val('z-name').toLowerCase();checkName(m,'The table');if(m===n)return{sql};if(o[m])throw Error(`${m} already exists`);
+  return{sql:[`alter table ${n} rename to ${m};`],title:`Rename ${n}`,done:`Renamed to ${m}`,run(){
+   const all=Object.entries(o);for(const[k]of all)delete o[k];for(const[k,v]of all)o[k===n?m:k]=v;
+   for(const k in o)for(const c of o[k].cols)if(c.fk===n)c.fk=m;
+   const re=new RegExp(`\\b${n}\\b`,'g');for(const v of o.$.views){v.sql=v.sql.replace(re,m);v.c=v.c?.replace('>'+n,'>'+m)}
+   for(const x of code())if(x.on===n){x.on=m;x.sql=x.sql.replace(new RegExp(`(\\bon\\s+)${n}\\b`),'$1'+m)}
+   S.edits.forEach(e=>{if(e.k===S.conn&&e.t===n)e.t=m});S.tabs.forEach(t=>{if(t.kind==='table'&&t.name===n)t.name=m});
+   const a=S.conn+'/'+n;if(cfg.w[a]){cfg.w[S.conn+'/'+m]=cfg.w[a];delete cfg.w[a];applyCfg()}}};
+ }
+ if(r.k==='column'){
+  const a=r.c,c={n:val('z-name').toLowerCase(),t:val('z-type').toLowerCase(),d:val('z-def'),nn:!flag('z-null')},i=a?r.i:T.cols.length,run=[];
+  if(a&&!i){c.nn=a.nn;c.d=a.d}
+  checkName(c.n,'The column');checkType(c.t);if(T.cols.some((x,j)=>j!==i&&x.n===c.n))throw Error(`${n} already has a column ${c.n}`);
+  const dv=i||!a?defVal(c.d,c.t):null,title=a?`Change column ${a.n}`:`Add column to ${n}`,num=NUM.test(c.t);
+  if(!a){
+   if(c.nn&&dv===null&&T.rows.length)throw Error(`${T.rows.length} existing rows would have no value. Set a default or allow empty.`);
+   return{sql:[`${alter}add column ${colSql(c)};`],title,done:`Added ${c.n}`,want:c.n,run(){T.cols.push({...c,key:'',num});T.rows.forEach(r=>r.push(dv))}};
+  }
+  const ren=c.n!==a.n,ty=c.t!==a.t,de=c.d!==a.d,nu=i&&c.nn!==!!a.nn;if(!ren&&!ty&&!de&&!nu)return{sql};
+  let vals;
+  if(ty){if(a.fk)throw Error(`Drop the foreign key to ${a.fk} before changing the type`);const v=viewsOn(n,a.n)[0];if(v)throw Error(`View ${v.n} uses this column, so its type cannot change`);vals=T.rows.map(r=>conv(r[i],c.t))}
+  if(nu&&c.nn){const e=T.rows.filter(r=>r[i]===null).length;if(e)throw Error(`${e} row${e>1?'s have':' has'} no value in ${a.n}`)}
+  if(my())sql.push(i?`${alter}change ${a.n} ${colSql(c)};`:`${alter}rename column ${a.n} to ${c.n};`);
+  else{
+   if(ren)sql.push(`${alter}rename column ${a.n} to ${c.n};`);const al=`${alter}alter column ${c.n} `;
+   if(ty)sql.push(`${al}type ${c.t} using ${c.n}::${c.t};`);if(de)sql.push(al+(c.d?`set default ${c.d};`:'drop default;'));if(nu)sql.push(al+(c.nn?'set not null;':'drop not null;'));
+  }
+  return{sql,title,done:`Changed ${c.n}`,want:c.n,run(){
+   if(vals)T.rows.forEach((r,j)=>r[i]=vals[j]);
+   if(ren){T.idx.forEach(x=>x.c=x.c.map(y=>y===a.n?c.n:y));S.edits.forEach(e=>{if(e.k===S.conn&&e.t===n&&e.col===a.n)e.col=c.n});renameInViews(n,a.n,c.n);code().forEach(x=>{if(x.on===n)x.sql=x.sql.replace(new RegExp(`(\\bof\\s+[\\w, ]*)\\b${a.n}\\b`,'i'),'$1'+c.n)})}
+   Object.assign(a,c,{num});
+  }};
+ }
+ if(r.k==='index'){
+  const x={c:val('z-cols').toLowerCase().split(/[\s,]+/).filter(Boolean),u:flag('z-uniq')};if(!x.c.length)throw Error('Choose at least one column');
+  const bad=x.c.find(y=>!T.cols.some(c=>c.n===y));if(bad)throw Error(`${n} has no column ${bad}`);if(new Set(x.c).size<x.c.length)throw Error('A column is listed twice');
+  x.n=val('z-name').toLowerCase()||`${n}_${x.c.join('_')}_idx`;checkName(x.n,'The index');
+  for(const m in o)if(o[m].idx.some(y=>y!==r.x&&y.n===x.n))throw Error(`Index ${x.n} already exists`);
+  if(x.u){const at=x.c.map(y=>T.cols.findIndex(c=>c.n===y)),seen=new Set;for(const row of T.rows){const v=at.map(i=>row[i]);if(v.includes(null))continue;const k=JSON.stringify(v);if(seen.has(k))throw Error(`Not unique: ${v.join(', ')} is there more than once`);seen.add(k)}}
+  const a=r.x,same=a&&a.u===x.u&&a.c.join()===x.c.join();if(same&&a.n===x.n)return{sql};
+  if(same)sql.push(my()?`${alter}rename index ${a.n} to ${x.n};`:`alter index ${a.n} rename to ${x.n};`);else{if(a)sql.push(`drop index ${a.n}${my()?' on '+n:''};`);sql.push(idxSql(n,x))}
+  return{sql,title:a?`Change index ${a.n}`:`Add index to ${n}`,done:a?`Changed ${x.n}`:`Added ${x.n}`,want:x.n,run(){a?Object.assign(a,x):T.idx.push(x)}};
+ }
+ const c=r.c||T.cols.find(c=>c.n===val('z-col')),x={...c,fk:val('z-ref'),del:val('z-del'),fkn:`${n}_${c.n}_fkey`},R=o[x.fk];
+ if(r.c&&c.fk===x.fk&&c.del===x.del)return{sql};
+ if(R.cols[0].t!==c.t)throw Error(`${c.n} is ${c.t} but ${x.fk}.${R.cols[0].n} is ${R.cols[0].t}`);if(x.del==='set null'&&c.nn)throw Error(`${c.n} cannot be empty, so "set null" would fail`);
+ const ids=new Set(R.rows.map(r=>r[0])),i=T.cols.indexOf(c),lost=T.rows.filter(r=>r[i]!==null&&!ids.has(r[i])).length;if(lost)throw Error(`${lost} row${lost>1?'s point':' points'} to ${x.fk} that do not exist`);
+ if(r.c)sql.push(fkDrop(n,c));sql.push(`${alter}add ${fkSql(x)};`);
+ return{sql,title:r.c?`Change foreign key ${c.fkn}`:`Add foreign key to ${n}`,done:r.c?'Changed '+x.fkn:'Added '+x.fkn,want:x.fkn,run(){Object.assign(c,{fk:x.fk,del:x.del,fkn:x.fkn})}};
+}
+/* A renamed column keeps its old name in the output of views, as PostgreSQL does */
+function renameInViews(n,a,b){
+ for(const v of db().$.views){if(!word(v.sql,n))continue;
+  const al=v.sql.match(new RegExp(`\\b(?:from|join)\\s+${n}\\s+(?!where\\b|group\\b|order\\b|left\\b|join\\b|on\\b|limit\\b)(\\w+)`,'i'))?.[1],p=al?al+'\\.':'(?<!\\.)',q=al?al+'.':'';
+  const at=v.sql.search(/\bselect\b/i),fr=v.sql.search(/\bfrom\b/i),w=s=>new RegExp(`(\\(?)\\b${p}${a}\\b(?!\\s*\\()(\\s+as\\b)?`,'gi');
+  v.sql=v.sql.slice(0,at)+v.sql.slice(at,fr).replace(w(),(m,o,as)=>o+q+b+(o?as||'':as||' as '+a))+v.sql.slice(fr).replace(w(),(m,o,as)=>o+q+b+(as||''));
+ }
+}
+function previewRow(first){let e='',s='';try{s=planRow().sql.join('\n')}catch(x){e=x.message}$('z-sql').innerHTML=s?paint(s):`<span class="text-base-content/50">${e?'':'No changes yet'}</span>`;$('z-err').textContent=first?'':e;return e}
+function saveRow(){if(previewRow())return;const p=planRow(),t=tab(),k=parts(t.name)[t.sr].k;if(!p.sql.length)return closeRow();change({...p,run(){p.run();if(p.want)t.want=[k,p.want]}})}
+
+/* ---------- new table ---------- */
+function newTable(){const i=S.tabs.length?S.at+1:0;S.tabs.splice(i,0,{kind:'new',name:'new table',draft:{name:'',cols:[{n:'id',t:my()?'bigint':'int8',nn:true,d:'',fk:''},{n:'',t:'',nn:false,d:'',fk:''}]},r:0,c:0});S.at=i;delete $('work').dataset.side;draw();focusMain()}
+function drawNew(){
+ const d=tab().draft,g='grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_80px_28px] gap-2 items-center';
+ $('grid').innerHTML=`<form id="tform" autocomplete="off" class="grid gap-4 max-w-4xl min-w-[600px] p-4 text-[13px]">${FL('Table name',IN('t-name',d.name),'max-w-72')}<div class="grid gap-1.5"><div class="${g} text-base-content/60"><span>Column</span><span>Type</span><span>Default</span><span>Points to</span><span>Not null</span></div>${d.cols.map((c,i)=>{const D=(f,x='')=>IN(`t-${i}-${f}`,c[f],`data-d="${i}.${f}" ${x}`);return`<div class="${g}">${D('n','aria-label="Column name"')}${D('t','aria-label="Type" list="types"')}${i?D('d','aria-label="Default"')+SE(`t-${i}-fk`,['',...Object.keys(db())],c.fk,`data-d="${i}.fk" aria-label="Points to"`)+`<input type="checkbox" id="t-${i}-nn" data-d="${i}.nn" aria-label="Not null" class="checkbox checkbox-sm checkbox-primary" ${c.nn?'checked':''}><button type="button" tabindex="-1" class="btn btn-ghost btn-xs btn-square text-base" data-rm="${i}" aria-label="Remove column">×</button>`:'<span class="col-span-4 text-base-content/60">primary key</span>'}</div>`}).join('')}<div><button type="button" class="btn btn-ghost btn-sm" data-do="addcol">Add column <kbd class="kbd kbd-xs">Enter</kbd></button></div></div>${typeList()}<pre id="z-sql" class="font-mono leading-[21px] whitespace-pre-wrap"></pre><p id="z-err" role="alert" class="text-error empty:hidden"></p><div><button class="btn btn-primary btn-sm">Create table <kbd class="kbd kbd-xs text-base-content">${M}Enter</kbd></button></div></form>`;
+ previewNew(true);
+}
+function planNew(){
+ const d=tab().draft,n=d.name.trim().toLowerCase(),o=db();checkName(n,'The table');if(o[n])throw Error(`${n} already exists`);
+ const cs=d.cols.filter(c=>c.n.trim()||c.t.trim()).map(c=>({key:'',n:c.n.trim().toLowerCase(),t:c.t.trim().toLowerCase(),nn:c.nn,d:c.d.trim(),fk:c.fk||undefined,fkn:`${n}_${c.n.trim().toLowerCase()}_fkey`,del:'no action',num:NUM.test(c.t.trim())}));
+ if(!cs.length)throw Error('Add at least one column');
+ cs.forEach((c,i)=>{checkName(c.n,'Every column');checkType(c.t);if(i)defVal(c.d,c.t);if(cs.findIndex(x=>x.n===c.n)<i)throw Error(`Column ${c.n} is there twice`);if(c.fk){const r=o[c.fk].cols[0];if(r.t!==c.t)throw Error(`${c.n} is ${c.t} but ${c.fk}.${r.n} is ${r.t}`)}});
+ return{n,T:{key:'',cols:cs,rows:[],idx:[]}};
+}
+function previewNew(first){let e='',s='';try{const p=planNew();s=ddlOf(p.n,p.T)}catch(x){e=x.message}$('z-sql').innerHTML=paint(s);$('z-err').textContent=first?'':e;return e}
+function saveNew(){if(previewNew())return;const{n,T}=planNew(),t=tab();change({title:`Create table ${n}`,sql:[ddlOf(n,T)],go:'Create table',done:`Created ${n}`,run(){db()[n]=T;delete t.draft;Object.assign(t,{kind:'table',name:n,view:'structure',filter:'',sort:null})}})}
+function addCol(i=tab().draft.cols.length){tab().draft.cols.splice(i,0,{n:'',t:'',nn:false,d:'',fk:''});drawGrid();$(`t-${i}-n`).focus()}
+function rmCol(i){tab().draft.cols.splice(i,1);drawGrid();$(`t-${i-1}-n`).focus()}
+
+/* ---------- editing views, routines and triggers as code ---------- */
+function template(k){
+ const t=tab(),n=t?.kind==='table'&&!isView(t)?t.name:Object.keys(db())[0]||'my_table',f=code().find(x=>x.k==='function'&&x.r==='trigger')?.n||'my_function',m=my();
+ return k==='view'?`create view new_view as\nselect *\nfrom ${n};`:k==='trigger'?`create trigger new_trigger\nbefore insert on ${n}\nfor each row\n${m?`begin\n  \nend`:`execute function ${f}();`}`:
+  k==='function'?m?`create function new_function(p_id bigint)\nreturns int\nreads sql data\nbegin\n  return 0;\nend`:`create or replace function new_function(p_id int8)\nreturns int4\nlanguage sql stable\nas $$\n  select 0;\n$$;`:
+  m?`create procedure new_procedure(in p_id bigint)\nbegin\n  \nend`:`create or replace procedure new_procedure(p_id int8)\nlanguage sql\nas $$\n  \n$$;`;
+}
+function newCode(k){const i=S.tabs.length?S.at+1:0,sql=template(k),p=sql.indexOf('new_'+k);S.tabs.splice(i,0,{kind:'code',ck:k,name:'new '+k,fresh:true,sql,was:sql,cur:[p,p+4+k.length],r:0,c:0});S.at=i;delete $('work').dataset.side;draw();$('sql').focus()}
+const newObj=k=>needDb()?0:k==='table'?newTable():newCode(k);
+function editCode(){
+ let t=tab(),sql=defOf(t);if(!sql)return;
+ if(t.kind==='table'){const n=t.name;openCode('view',n);t=tab()}
+ if(t.sql==null){t.sql=t.was=sql;t.cur=[0,0]}t.err='';draw();$('sql').focus();$('sql').scrollTop=0;
+}
+function cancelCode(){
+ const t=tab();if(t.sql!==t.was&&!t.sure){t.sure=true;t.err='Press Esc again to discard your changes';return sug()}
+ if(t.fresh||t.ck==='view'){S.tabs.splice(S.at,1);S.at=Math.max(0,S.at-1);if(t.ck==='view'&&!t.fresh)return openTable(t.name,undefined,'structure')}else{delete t.sql;t.err='';delete t.sure}
+ draw();focusMain();
+}
+function planCode(t){
+ const o=db(),q=t.sql.trim(),m=q.replace(/^(\s*--.*\n)+/,'').trim().match(/^create\s+(or\s+replace\s+)?(function|procedure|trigger|view)\s+(?:public\.)?(\w+)/i),k=t.ck;
+ if(!m)throw Error(`Start with "create ${k}" and a name`);if(m[2].toLowerCase()!==k)throw Error(`This tab edits a ${k}`);
+ const n=m[3].toLowerCase(),old=t.fresh?null:routine(k,t.name),hit=k==='view'?o[n]:routine(k,n),same=old?.n===n,sql=[];
+ if(hit&&!same&&(!m[1]||k==='view'&&!hit.view))throw Error(`${n} already exists`);
+ if(old&&(!same||!m[1])){const u=k==='function'?code().find(x=>x.fn===old.n):k==='view'&&viewsOn(old.n)[0];if(u)throw Error(same?`${u.n} depends on it. Use "create or replace".`:`${u.n} depends on ${old.n}, so it cannot be renamed here`);sql.push(k==='trigger'?trgDrop(old):`drop ${k} ${old.n};`)}
+ const x={k,n,sql:q};
+ if(k==='view'){
+  const b=bodyOf(q);if(!b)throw Error('A view needs "as select ..."');const loop=s=>word(s,n)||o.$.views.some(v=>v!==old&&v.n!==n&&word(s,v.n)&&loop(bodyOf(v.sql)));if(loop(b))throw Error('A view cannot read itself');
+  const z=s=>bodyOf(s).replace(/\s+/g,' ').replace(/;\s*$/,'').trim();if(old?.rows&&z(old.sql)===z(q))Object.assign(x,{rows:old.rows,c:old.c});else run(b,o);
+ }else{
+  if(!my()&&k!=='trigger'&&(q.match(/\$\$/g)||[]).length!==2)throw Error('The body needs to start and end with $$');
+  if(my()&&/\bbegin\b/i.test(q)&&!/\bend\s*;?$/i.test(q))throw Error('"begin" has no matching "end"');
+  if(k==='function'){x.r=q.match(/\breturns\s+(\w+(?:\([\d, ]+\))?)/i)?.[1].toLowerCase();if(!x.r)throw Error('A function needs "returns" and a type')}
+  if(k==='trigger'){
+   x.on=q.match(/\bon\s+(?:public\.)?(\w+)/i)?.[1].toLowerCase();if(!x.on||!Object.keys(o).includes(x.on))throw Error(x.on?`Table ${x.on} does not exist`:'A trigger needs "on" and a table');
+   if(!my()){x.fn=q.match(/\bexecute\s+(?:function|procedure)\s+(?:public\.)?(\w+)/i)?.[1].toLowerCase();const f=routine('function',x.fn);if(!f)throw Error(x.fn?`Function ${x.fn} does not exist`:'A trigger needs "execute function"');if(f.r!=='trigger')throw Error(`Function ${x.fn} must return trigger`)}
+  }
+ }
+ return{x,old:old||(hit&&routine(k,n)),sql:[...sql,q],verb:old?'Save':'Create'};
+}
+function saveCode(){
+ const t=tab(),k=t.ck;let p;try{p=planCode(t)}catch(e){t.err=e.message;return sug()}
+ change({title:`${p.verb} ${k} ${p.x.n}`,sql:p.sql,go:`${p.verb} ${k}`,done:`${p.verb==='Save'?'Saved':'Created'} ${p.x.n}`,run(){
+  const o=db();
+  if(k==='view'){if(p.old)dropView(o,p.old);putView(o,p.x);S.tabs.splice(0,S.tabs.length,...S.tabs.filter(y=>y===t||!(y.kind==='table'&&p.old&&y.name===p.old.n&&y.view==='structure')));Object.keys(t).forEach(y=>delete t[y]);Object.assign(t,{kind:'table',name:p.x.n,view:'data',filter:'',sort:null,r:0,c:0})}
+  else{const i=o.$.code.indexOf(p.old);i<0?o.$.code.push(p.x):o.$.code.splice(i,1,p.x);t.name=p.x.n;for(const y of['sql','was','fresh','err','sure'])delete t[y]}
+ }});
+}
+
+/* ---------- scripts: run one statement, a selection or everything ---------- */
+function statements(x){
+ const out=[],re=/--.*|'[^']*'?|\$\$[\s\S]*?(?:\$\$|$)|;/g;let a=0,m;
+ const push=b=>{const raw=x.slice(a,b);if(raw.replace(/--.*/g,'').replace(/;/g,'').trim()){const lead=raw.length-raw.trimStart().length;out.push({a:a+lead,b:a+raw.trimEnd().length,text:raw.trim()})}a=b};
+ while(m=re.exec(x))if(m[0]===';')push(m.index+1);push(x.length);return out;
+}
+const atCursor=(l,p)=>l.find(s=>p<=s.b)||l.at(-1);
+const took=v=>v<.1?'<0.1 ms':v<10?v.toFixed(1)+' ms':v<1000?Math.round(v)+' ms':(v/1000).toFixed(2)+' s';
+function runTab(all){
+ const t=tab(),e=$('sql');if(t?.kind!=='query')return;if(document.activeElement===e)t.cur=[e.selectionStart,e.selectionEnd];const l=statements(t.sql),[x,y]=t.cur||[t.sql.length,t.sql.length];if(!l.length)return toast('Write a query first');
+ const go=all===true?l:x!==y&&statements(t.sql.slice(x,y)).length?statements(t.sql.slice(x,y)):[atCursor(l,x)];
+ t.runs=[];t.of=go.length;
+ for(const s of go){const r={text:s.text},t0=performance.now();try{r.res=run(s.text)}catch(e){r.err=e.message}r.ms=performance.now()-t0;t.runs.push(r);if(r.err)break}
+ pickRun(t.runs.at(-1).err?t.runs.length-1:0);if(t.res&&l.length===1)$('grid').focus();
+}
+function pickRun(i){const t=tab(),r=t.runs?.[i];if(!r)return;Object.assign(t,{ri:i,res:r.res||null,err:r.err||'',ms:r.ms,r:0,c:0,a:null,w:null});drawGrid();$('runs').querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'})}
+function drawRuns(){
+ const t=tab(),l=t?.kind==='query'&&t.of>1?t.runs:[];$('runs').hidden=!l.length;
+ put('runs',l.map((r,i)=>`<button class="flex items-center gap-2 flex-none px-3 h-8 border-r border-base-content/10 text-[13px] hover:bg-base-300 aria-pressed:bg-base-100 aria-pressed:shadow-[inset_0_2px_var(--color-primary)] ${r.err?'text-error':''}" data-r="${i}" aria-pressed="${i===t.ri}" tabindex="-1" title="${esc(r.text)}"><span class="text-base-content/50">${i+1}</span><span class="font-mono truncate max-w-52">${esc(r.text.replace(/--.*/g,'').replace(/\s+/g,' ').trim())}</span><span class="text-base-content/60">${r.err?'failed':r.res.total+' rows'}, ${took(r.ms)}</span></button>`).join('')+(l.length&&l.length<t.of?`<span class="flex items-center px-3 flex-none text-[13px] text-error">Stopped at query ${l.length} of ${t.of}</span>`:''));
+}
+
+/* ---------- export: a panel above the rows, so filtering and selecting still work while it is open ---------- */
+let dl=null,xp=null;window.claude?.use?.('downloads').then(d=>dl=d,()=>{});
+const canExport=()=>{const t=tab();return!!t&&V.cols.length>0&&!t.err},rowsN2=k=>`${k} row${k===1?'':'s'}`;
+function exportRows(){
+ if(xp&&xp.t===tab())return closeXp();
+ if(!canExport())return toast('Open a table or run a query to export');
+ xp={t:tab(),pick:''};drawXp(true);drawVw();$('xp').querySelector('[name=x-fmt]:checked').focus();
+}
+function closeXp(back=true){xp=null;$('xpbox').hidden=true;$('xpbox').innerHTML='';drawVw();if(back)$('grid').focus()}
+const seg=(n,l,v,opts)=>`<div class="flex flex-wrap items-center gap-x-3 gap-y-1"><span class="w-24 text-base-content/60">${l}</span><div class="flex flex-wrap gap-0.5 p-0.5 rounded-field bg-base-100" role="radiogroup" aria-label="${l}">${opts.map(([k,x])=>`<label class="relative grid place-items-center px-2.5 h-7 rounded cursor-pointer text-base-content/60 hover:text-base-content has-checked:bg-base-300 has-checked:text-base-content has-focus-visible:outline-2 outline-primary has-disabled:opacity-40 has-disabled:cursor-default"><input type="radio" class="sr-only" name="${n}" value="${k==='\t'?'tab':k}" ${k===v?'checked':''}><span>${x}</span></label>`).join('')}</div></div>`;
+function drawXp(anim){
+ const t=xp.t,T=t.kind==='table'&&!isView(t)?db()[t.name]:null,e=cfg.exp;
+ xp.cols=V.cols;xp.T=T;xp.base=t.kind==='table'?t.name:(t.runs?.[t.ri]?.text.match(/\bfrom\s+(?:public\.)?(\w+)/i)?.[1]||'result').toLowerCase();
+ const sw=(id,l,on)=>`<label class="flex items-center gap-3"><span class="w-24 text-base-content/60">${l}</span><input type="checkbox" class="toggle toggle-sm toggle-primary" id="${id}" ${on?'checked':''}></label>`;
+ $('xpbox').innerHTML=`<form id="xp" class="${anim?'unroll':''}" autocomplete="off" aria-label="Export"><div class="overflow-hidden min-h-0"><div class="p-4 grid md:grid-cols-[minmax(0,27rem)_minmax(0,1fr)] gap-x-6 gap-y-4"><div class="grid gap-2.5 content-start">${seg('x-fmt','Format',e.fmt,[['csv','CSV'],['sql','SQL']])}${seg('x-rows','Rows','',[['all',''],['sel','']])}<div id="x-csv" class="grid gap-2.5">${seg('x-sep','Separator',e.sep,[[',','Comma'],[';','Semicolon'],['\t','Tab']])}${sw('x-head','Header row',e.head)}</div><div id="x-sql" class="grid gap-2.5"><label class="flex items-center gap-3"><span class="w-24 text-base-content/60">Insert into</span><input class="input input-sm w-56 font-mono text-[13px]" id="x-name" value="${esc(xp.base)}"></label>${T?sw('x-create','Create table',e.create):''}</div><div class="flex flex-wrap items-center gap-2 pt-1"><button class="btn btn-primary btn-sm" id="x-go"></button><button class="btn btn-sm" type="button" id="x-copy">Copy</button><button class="btn btn-ghost btn-sm" type="button" data-do="export">Close <kbd class="kbd kbd-sm">Esc</kbd></button></div></div><div class="grid gap-2 content-start"><pre id="x-pre" class="p-3 rounded-field bg-base-100 font-mono text-[13px] leading-relaxed overflow-auto h-36"></pre><p id="x-note" class="text-base-content/60"></p></div></div></div></form>`;
+ $('xpbox').hidden=false;
+ $('xp').oninput=ev=>{
+  const f=$('xp').elements;if(ev.target.name==='x-rows')xp.pick=ev.target.value;
+  Object.assign(e,{fmt:f['x-fmt'].value,sep:f['x-sep'].value==='tab'?'\t':f['x-sep'].value,head:$('x-head').checked,...(T?{create:$('x-create').checked}:{})});applyCfg();syncXp();
+ };
+ $('x-copy').onclick=()=>{clip(xpText(xpRows()));closeXp()};
+ $('xp').onsubmit=ev=>{ev.preventDefault();if($('x-go').disabled)return;const s=xpText(xpRows()),n=(cfg.exp.fmt==='sql'&&$('x-name').value.trim()||xp.base)+'.'+cfg.exp.fmt;closeXp();saveFile(n,s)};
+ syncXp();
+}
+const xpSel=()=>{const t=xp.t;if(t.a==null||t.view==='structure'||!V.rows.length)return null;const[x,y]=range();return V.rows.slice(x,y+1)};
+const xpRows=()=>xp.pick!=='all'&&xpSel()||V.all||V.rows;
+function xpText(rows){
+ const e=cfg.exp,cs=xp.cols,T=xp.T;
+ if(e.fmt==='csv'){const q=v=>v===null?'':v===''?'""':/["\r\n]/.test(v)||String(v).includes(e.sep)?`"${String(v).replace(/"/g,'""')}"`:String(v);return[...(e.head?[cs.map(c=>c.n)]:[]),...rows].map(r=>r.map(q).join(e.sep)).join('\r\n')+'\r\n'}
+ const n=$('x-name').value.trim()||xp.base,out=T&&e.create?[ddlOf(n,T)]:[];
+ for(let i=0;i<rows.length;i+=100)out.push(`insert into ${n} (${cs.map(c=>c.n).join(', ')}) values\n${rows.slice(i,i+100).map(r=>'  ('+r.map(lit).join(', ')+')').join(',\n')};`);
+ return out.join('\n\n')+'\n';
+}
+/* Follows the filter, the selection and edits. Updates in place, so it never steals focus. */
+function syncXp(){
+ if(!xp)return;const t=tab();if(t!==xp.t)return closeXp(false);
+ const ok=canExport();if(ok&&V.cols!==xp.cols)return drawXp();
+ const e=cfg.exp,sel=ok&&xpSel(),all=V.all||V.rows,rows=ok?xpRows():[],[ra,rs]=$('xp').querySelectorAll('[name=x-rows]'),set=(n,x)=>{if(n.textContent!==x)n.textContent=x};
+ set(ra.nextElementSibling,`${t.filter?'Matching filter':'All'}, ${all.length}`);set(rs.nextElementSibling,sel?`Selected, ${sel.length}`:'Selected');
+ rs.disabled=!sel;ra.checked=!sel||xp.pick==='all';rs.checked=!ra.checked;
+ $('x-csv').hidden=e.fmt!=='csv';$('x-sql').hidden=e.fmt!=='sql';
+ const empty=!ok||!rows.length&&!(xp.T&&e.fmt==='sql'&&e.create);$('x-go').disabled=$('x-copy').disabled=empty;
+ set($('x-go'),empty?'Nothing to export':`Save ${rowsN2(rows.length)} as ${e.fmt.toUpperCase()}`);
+ set($('x-pre'),empty?'':xpText(rows.slice(0,5)).trimEnd()+(rows.length>5?'\n…':''));
+ const dirty=t.kind==='table'&&S.edits.some(x=>x.k===S.conn&&x.t===t.name);
+ $('x-note').classList.toggle('text-warning',dirty);set($('x-note'),dirty?'Unsaved changes are not included.':sel||t.view==='structure'?'':'For just some rows, select them below with ⇧↑ ⇧↓ or ⇧ click.');
+}
+async function saveFile(n,s){
+ if(dl)try{const f=n.endsWith('.sql')?n+'.txt':n;await dl.save({filename:f,data:s});return toast('Saved '+f)}catch(x){return toast(x?.code==='declined'?'Export cancelled':'Saving files is not available here. Copy works.')}
+ if(window.claude)return toast('Saving files is not available here. Copy works.');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s]));a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1e4);toast('Saved '+n);
+}
+
+/* ---------- dialogs ---------- */
+const modal=h=>{$('dlg').innerHTML=`<div class="modal-box max-w-xl border border-base-content/15">${h}</div>`;if(!$('dlg').open)$('dlg').showModal()};
+function settings(){
+ const o=(v,l)=>l.map(x=>`<option ${String(x)===String(v)?'selected':''}>${x}</option>`).join('');
+ modal(`<div class="grid gap-4"><h2 class="text-lg font-semibold">Settings</h2><label class="flex items-center justify-between gap-5">Row height<select class="select select-sm w-44" id="s-dense">${o(cfg.dense,['compact','normal','roomy'])}</select></label><label class="flex items-center justify-between gap-5">Rows per page<select class="select select-sm w-44" id="s-limit">${o(cfg.limit,[50,100,200])}</select></label><label class="flex items-center justify-between gap-5">Show NULL as<input class="input input-sm w-44" id="s-nul" value="${esc(cfg.nul)}"></label><label class="flex items-center justify-between gap-5">Move with H J K L<input class="toggle toggle-primary" type="checkbox" id="s-vim" ${cfg.vim?'checked':''}></label><label class="flex items-center justify-between gap-5">Type the database name before changing production<input class="toggle toggle-primary" type="checkbox" id="s-confirm" ${cfg.confirm?'checked':''}></label><div class="flex items-center gap-2"><span class="text-base-content/60">Saved as you change them</span><span class="flex-1"></span><button class="btn btn-sm" data-do="close">Done</button></div></div>`);
+}
+function help(){
+ const k=[[M+'K','Jump anywhere'],['↑ ↓ ← →','Move between cells'],['Tab','Next cell'],['Enter','Edit cell, connect, open'],['Space','Row detail'],['O','Open linked row or function'],['F','Filter rows'],['T','Sort by column'],['S','Go to the list on the left'],['← →','Fold or unfold a section'],[M+'K Enter','Previous database'],['⇧0','Connections'],['⇧X','Disconnect'],['⌫','Delete connection'],['⇧↑ ⇧↓','Select rows'],[M+'A','Select all shown rows'],['C','Copy rows to database'],['Q','New query'],[M+'Enter','Run query'],['D','Data, structure or definition'],['1 to 9','Switch tab'],['X','Close tab'],['⇧T','Reopen closed tab'],['N','Same table in another tab, new item in structure'],['⌫','Drop table, column, routine'],['E','Edit definition'],[M+'E','Export to CSV or SQL'],['⇧'+M+'Enter','Run whole script'],['⇧← ⇧→','Switch between results'],[M+'Enter','Open table in new tab'],['Y','Copy cell or definition'],['U','Undo last change'],[M+'S','Review changes'],['Esc','Step back']];
+ modal(`<div class="grid gap-4"><h2 class="text-lg font-semibold">Shortcuts</h2><div class="grid sm:grid-cols-2 gap-x-7 gap-y-2">${k.map(x=>`<div class="flex justify-between gap-2">${x[1]}<kbd class="kbd kbd-sm">${x[0]}</kbd></div>`).join('')}</div><div class="flex items-center gap-2"><span class="flex-1"></span><button class="btn btn-sm" data-do="close">Done</button></div></div>`);
+}
+const lit=v=>v===null?'NULL':typeof v==='string'?`'${v.replace(/'/g,"''")}'`:v;
+function review(){
+ const l=mine();if(!l.length)return toast('No changes to save');const c=conn(),ask=c.prod&&cfg.confirm;
+ modal(`<form class="grid gap-4" id="rev"><h2 class="text-lg font-semibold">Save ${l.length} change${l.length>1?'s':''} to ${esc(c.name)}</h2><pre class="p-3 rounded-field bg-base-100 font-mono text-[13px] leading-relaxed overflow-auto max-h-60">${l.map(e=>esc(`UPDATE ${e.t} SET ${e.col} = ${lit(e.val)} WHERE ${pkOf(e.t)} = ${e.id};`)).join('\n')}</pre>${ask?`<label class="grid gap-1.5 text-error">This is production. Type ${esc(c.db)} to confirm<input class="input w-full text-base-content" id="sure" autocomplete="off"></label>`:''}<div class="flex items-center gap-2"><button class="btn btn-ghost btn-sm" type="button" data-do="discard">Discard all</button><span class="flex-1"></span><button class="btn btn-sm" type="button" data-do="close">Cancel</button><button class="btn btn-primary btn-sm" id="apply" ${ask?'disabled':''}>Save changes</button></div></form>`);
+ if(ask){$('sure').focus();$('sure').oninput=e=>$('apply').disabled=e.target.value!==c.db}else $('apply').focus();
+ $('rev').onsubmit=e=>{e.preventDefault();if($('apply').disabled)return;for(const x of mine()){const r=db()[x.t].rows.find(r=>r[0]===x.id);const i=db()[x.t].cols.findIndex(c=>c.n===x.col);if(r&&i>=0)r[i]=x.val}S.edits=S.edits.filter(x=>x.k!==S.conn);$('dlg').close();drawGrid();toast('Changes saved')};
+}
+
+/* ---------- copy rows to another database ---------- */
+/* Rows copy by position, so both tables (and the tables they point to) need the same columns */
+const fresh={},like=T=>T.cols.map(c=>c.n+' '+c.t+(c.fk||'')).join();
+const fits=(A,B,n,seen=new Set)=>seen.has(n)||(seen.add(n),!!A[n]?.cols&&!!B[n]&&!A[n].view&&!B[n].view&&like(A[n])===like(B[n])&&A[n].cols.every(c=>!c.fk||fits(A,B,c.fk,seen)));
+const targets=n=>spots().filter(c=>c.key!==S.conn&&fits(db(),dbs[c.key]||(fresh[c.kind]??=build(c.kind)),n));
+/* What would be written, parents first. Linked rows are only added when missing, never overwritten. */
+function plan(n,rows,A,B,over,link){
+ const out=[];let miss=0;
+ const visit=(n,rows,root)=>{
+  const have=new Map(B[n].rows.map(r=>[r[0],r])),g={n,root,add:[],diff:[],same:0};
+  for(const r of rows){const h=have.get(r[0]);if(!h)g.add.push(r);else if(h.every((v,i)=>v===r[i]))g.same++;else g.diff.push(r)}
+  const w=root&&over?[...g.add,...g.diff]:g.add;
+  A[n].cols.forEach((c,i)=>{if(!c.fk)return;const ids=new Set(B[c.fk].rows.map(r=>r[0])),need=new Set(w.map(r=>r[i]).filter(v=>v!==null&&!ids.has(v)));if(!need.size)return;if(link)visit(c.fk,A[c.fk].rows.filter(r=>need.has(r[0])),false);else miss+=need.size});
+  const old=out.find(x=>x.n===n);if(old){for(const r of g.add)if(!old.add.includes(r))old.add.push(r)}else out.push(g);
+ };
+ visit(n,rows,true);return{out,miss};
+}
+function copyTo(id){
+ const t=tab();if(t?.kind!=='table')return toast('Open a table to copy rows from');if(isView(t))return toast('Rows can only be copied from a table');
+ if(t.view!=='data'){t.view='data';draw()}
+ if(!isData())return toast('No rows to copy');
+ const l=targets(t.name);if(!l.length)return toast(`No other connection has ${t.name} with the same columns`);
+ const to=id||(l.find(c=>c.key===S.copyTo)||l.find(c=>!c.prod)||l[0]).key,[x,y]=range(),picked=V.rows.slice(x,y+1),all=V.all,n=y-x+1;
+ const rowsN=k=>`${k} row${k===1?'':'s'}`,L='<label class="flex items-center justify-between gap-5">',dirty=S.edits.some(e=>e.k===S.conn&&e.t===t.name);
+ const useAll=t.a==null&&all.length>1;
+ modal(`<form class="grid gap-4" id="cp"><h2 class="text-lg font-semibold">Copy ${esc(t.name)} from ${esc(conn().label)}</h2>${L}To<select class="select select-sm w-64" id="c-to">${l.map(c=>`<option value="${esc(c.key)}" ${c.key===to?'selected':''}>${esc(c.label)}</option>`).join('')}</select></label>${L}Rows<select class="select select-sm w-64" id="c-rows"><option value="sel" ${useAll?'':'selected'}>${n>1?'Selected, ':'Current row, '}${rowsN(n)}</option><option value="all" ${useAll?'selected':''}>${t.filter?'All matching the filter':'Whole table'}, ${rowsN(all.length)}</option></select></label>${L}If a row already exists<select class="select select-sm w-64" id="c-mode"><option value="skip">Keep the target's version</option><option value="over">Overwrite it</option></select></label>${L}Bring missing linked rows<input type="checkbox" class="toggle toggle-primary" id="c-link" checked></label><div id="c-sum" class="grid gap-1.5 p-3 rounded-field bg-base-100 font-mono text-[13px]"></div>${dirty?'<p class="text-warning">Your unsaved changes in this table are not copied.</p>':''}<label id="c-ask" class="grid gap-1.5 text-error" hidden><span></span><input class="input w-full text-base-content" id="c-sure" autocomplete="off"></label><div class="flex items-center gap-2"><span class="flex-1"></span><button type="button" class="btn btn-sm" data-do="close">Cancel</button><button class="btn btn-primary btn-sm" id="c-go"></button></div></form>`);
+ let p,c,total;
+ const calc=()=>{
+  c=spot($('c-to').value);const over=$('c-mode').value==='over';p=plan(t.name,$('c-rows').value==='all'?all:picked,db(),dbOf(c.key),over,$('c-link').checked);
+  p.over=over;total=p.out.reduce((a,g)=>a+g.add.length+(g.root&&over?g.diff.length:0),0);
+  const line=(a,b,k='')=>`<div class="flex justify-between gap-3 ${k}"><span>${a}</span><span>${b}</span></div>`,g=p.out.find(g=>g.root);
+  $('c-sum').innerHTML=line('New in '+t.name,g.add.length)+line(over?'Overwritten':'Different, kept as they are',g.diff.length,over&&g.diff.length?'text-warning':'')+line('Already identical',g.same)+p.out.filter(g=>!g.root).map(g=>line('Linked '+g.n,'+'+g.add.length,'text-info')).join('')+(p.miss?line('Linked rows missing in target',p.miss,'text-error'):'');
+  const ask=c.prod&&cfg.confirm;$('c-ask').hidden=!ask;$('c-ask').firstElementChild.textContent=`This writes to production. Type ${c.db} to confirm`;
+  $('c-go').textContent=p.miss?'Linked rows missing':total?`Copy ${rowsN(total)}`:'Nothing to copy';$('c-go').disabled=!total||!!p.miss||ask&&$('c-sure').value!==c.db;
+ };
+ $('cp').oninput=calc;calc();$('c-to').focus();
+ $('cp').onsubmit=e=>{e.preventDefault();if($('c-go').disabled)return;const B=dbOf(c.key);
+  for(const g of p.out){const T=B[g.n];if(g.root&&p.over)for(const r of g.diff)T.rows[T.rows.findIndex(x=>x[0]===r[0])]=[...r];T.rows.push(...g.add.map(r=>[...r]));T.rows.sort((a,b)=>a[0]-b[0])}
+  S.copyTo=c.key;$('dlg').close();$('grid').focus();toast(`Copied ${rowsN(total)} to ${c.label}`)};
+}
+
+/* ---------- command palette ---------- */
+let P=[],pi=0;
+/* Order: connections, databases, then what the database holds, then commands.
+   quiet: found by typing, not listed. cmd: a command, so ">" finds it. */
+function items(){
+ const l=[],w=!!S.conn,c0=conn();let g='',quiet=false,cmd=false;
+ const add=(t,k,run,x='',key='')=>{const i={t,k,run,x,key,g,quiet,cmd};l.push(i);return i},hide=f=>{const q=quiet;quiet=true;f();quiet=q};
+ const age=c=>{const i=(S.mru||[]).indexOf(c.key);return i<0?1e6:i},old=(a,b)=>age(a)-age(b);
+ const go=(c,t)=>{const n=S.edits.filter(e=>e.k===c.key).length;add(t,n?n+' unsaved':S.ws[c.key]?'Connected':'',()=>connect(c),c.db+' '+c.host+(c.prod?' production':'')).c=c};
+ if(w)add('All connections','',home,'home list switch','⇧0');
+ const others=()=>{g='Connections';S.conns.filter(c=>c.id!==c0?.id).map(lastSpot).sort(old).forEach(c=>go(c,c.name))};if(!noDb())others();
+ if(w&&c0.dbs.length>1){g='Databases on '+c0.name;c0.dbs.filter(d=>d!==c0.db).map(d=>spot(c0.id+'/'+d)).sort(old).forEach(c=>go(c,c.db))}
+ if(noDb())others();
+ hide(()=>S.conns.filter(c=>c.id!==c0?.id&&c.dbs.length>1).forEach(c=>c.dbs.forEach(d=>go(spot(c.id+'/'+d),c.name+' '+d))));
+ if(w&&!noDb()){
+  const t=tab(),data=isData(),tbl=t?.kind==='table',vw=isView(t),def=defOf(t);
+  g='Tables';for(const n in db())add(n,'Table',f=>openTable(n,undefined,'data',f));
+  g='Views';for(const v of db().$.views)add(v.n,'View',f=>openTable(v.n,undefined,'data',f));
+  for(const[h,k]of SECTIONS.slice(2)){g=h;for(const x of code())if(x.k===k)add(x.n,h.slice(0,-1),()=>openCode(k,x.n),x.on||'')}
+  hide(()=>{
+   S.tabs.forEach((t,i)=>i!==S.at&&(t.kind==='query'||tbl&&tabLabel(t)[1]||t.kind==='table'&&tabLabel(t)[1])&&add(tabLabel(t).filter(Boolean).join(' '),'Open tab',()=>{S.at=i;draw();focusMain()}));
+   for(const n in db())add(n+' structure','Structure',()=>openTable(n,undefined,'structure')).str=true;
+  });
+  cmd=true;g=t?tabLabel(t).filter(Boolean).join(' '):'';const here=t?.kind==='query'?t.name:t?.name||'';
+  if(tbl&&t.view==='data'){
+   add('Filter rows',here,openFilter,'where search','F');if(t.filter)add('Clear filter',here,()=>setFilter(''),'reset all rows');
+   if(!vw)add('Edit structure',here,()=>setView('structure'),'show columns schema alter','D');else add('Show definition',here,()=>setView('structure'),'sql source','D');
+   add('Open in another tab',here,again,'duplicate second window same new','N');
+   if(!vw)add('Copy rows to another database',here,()=>copyTo(),'transfer move kopirovat','C');
+   if(data)hide(()=>{
+    const r=V.rows[t.r],c=V.cols[t.c],e=edit(t.name,r[0],c.n),v=e?e.val:r[t.c];
+    if(t.c&&!vw)add('Edit '+c.n,here,()=>{$('grid').focus();editCell()},'change update value cell','Enter');
+    if(c.fk&&v!==null)add(`Open ${c.fk} ${v}`,'Linked row',follow,'follow foreign key go','O');
+    add(`Show only ${c.n} = ${v===null?'null':String(v).slice(0,40)}`,here,()=>setFilter(v===null?c.n+' is null':`${c.n} = ${v}`),'filter where');
+    add('Sort by '+c.n,here,()=>sortBy(t.c),'order','T');add('Copy '+c.n,here,copyCell,'clipboard value cell','Y');
+    add(t.insp?'Hide row detail':'Show row detail',here,()=>ACT.insp(),'expand','Space');
+    if(widths(t))add('Reset column widths',here,()=>{setWidths(t,null);drawGrid();$('grid').focus()},'resize fit size');
+   });
+  }
+  if(tbl&&t.view!=='data')add('Show data',here,()=>setView('data'),'rows','D');
+  if(tbl&&!vw){
+   quiet=t.view==='data';for(const k of['column','index','fk'])add('Add '+ONE[k],here,()=>newRow(k),'new create structure');add('Copy DDL',here,()=>clip(ddlOf(t.name)),'create table schema');
+   quiet=true;add('Rename table',here,()=>{setView('structure');t.sr=0;openRow()});quiet=false;
+  }
+  if(def){links(t).forEach((y,i)=>add('Open '+y.n,y.k[0].toUpperCase()+y.k.slice(1),()=>goLink(y),'',i?'':'O'));add('Edit definition',here,editCode,'change alter source','E');add('Copy definition',here,()=>clip(defOf(tab())),'clipboard sql source','Y')}
+  if(t?.kind==='code'&&t.sql!=null)add('Save '+t.ck,here,saveCode,'create apply',M+'S');
+  if(t?.kind==='query'){add('Run query',here,()=>runTab(),'execute current statement selection',M+'Enter');if(statements(t.sql).length>1)add('Run whole script',here,()=>runTab(true),'execute all queries','⇧'+M+'Enter')}
+  if(t&&V.cols.length&&!t.err)add('Export to CSV or SQL',here,exportRows,'download save dump',M+'E');
+  hide(()=>{if(tbl||def){const k=t.kind==='code'?t.ck:vw?'view':'table';add(`Drop ${k} ${t.name}`,'',()=>dropObj(k,t.name),'remove delete smazat','')}});
+  g='Commands';
+  if(mine().length)add('Review changes','',review,'save commit',M+'S');
+  add('New query','',()=>openQuery(),'sql editor','Q');add('New table','',()=>newObj('table'),'create add');
+  hide(()=>{
+   for(const k of['view','function','procedure','trigger'])add('New '+k,'',()=>newObj(k),'create add');
+   if(mine().length)add('Undo last change','',()=>ACT.undo(),'revert back','U');
+   if(t)add('Close tab','',()=>closeTab(),'','X');if(S.tabs.length>1)add('Close other tabs','',closeOthers,'all');if(lastShut()>=0)add('Reopen closed tab','',reopen,'undo restore','⇧T');
+   add('Disconnect','',()=>ACT.disconnect(),'close','⇧X');
+  });
+ }
+ cmd=true;g='Commands';if(noDb())add('Disconnect','',()=>ACT.disconnect(),'close','⇧X');
+ if(!w&&S.conns[S.ci]){const c=S.conns[S.ci];add('Edit '+c.name,'',()=>openForm(S.ci),'change password host','E');add('Delete '+c.name,'',()=>ACT.delconn(),'remove','⌫');if(live(c))add('Disconnect '+c.name,'',()=>ACT.drop(),'close','⇧X')}
+ add('New connection','',()=>ACT.newconn(),'add database',w?'':'N');
+ add('Settings','',settings,'config preferences konfigurace nastaveni',M+',');
+ add('Keyboard shortcuts','',help,'keys zkratky help','?');
+ hide(()=>{for(const d of['compact','normal','roomy'])if(d!==cfg.dense)add('Row height: '+d,'',()=>{cfg.dense=d;applyCfg();focusMain()},'density')});
+ return l;
+}
+function score(it,q){const t=it.t.toLowerCase();if(t===q)return 100;if(t.startsWith(q))return 80-t.length/10;if(t.split(/[\s_:]+/).some(x=>x.startsWith(q)))return 60-t.length/10;if(t.includes(q))return 45;if(it.x.toLowerCase().split(' ').some(x=>x.startsWith(q)))return 35;let i=0;for(const c of t)if(c===q[i])i++;return i===q.length?15-t.length/10:-1}
+function mark(t,q){const i=q?t.toLowerCase().indexOf(q):-1;return i<0?esc(t):esc(t.slice(0,i))+'<mark class="bg-transparent text-primary font-semibold">'+esc(t.slice(i,i+q.length))+'</mark>'+esc(t.slice(i+q.length))}
+function drawPal(){
+ const raw=$('q').value.trim(),all=items();let q=raw.toLowerCase();
+ const only=raw[0]==='>';if(only)q=q.slice(1).trim();
+ const pool=all.filter(i=>only?i.cmd:!i.str||/\bstr/.test(q));let more={};
+ if(q)P=pool.map(i=>[score(i,q)+(i.c?5:0),i]).filter(x=>x[0]>=(x[1].c?5:0)).sort((a,b)=>b[0]-a[0]).map(x=>x[1]);
+ else{const n={};P=only?pool:pool.filter(i=>{if(i.quiet)return false;n[i.g]=(n[i.g]||0)+1;const cap=i.cmd?99:i.g==='Tables'?8:5;if(n[i.g]<=cap)return true;more[i.g]=n[i.g]-cap;return false})}
+ if(S.conn){const m=q.match(/^(\w+)\s+(\d+)$/),n=m&&Object.keys(db()).filter(t=>t.startsWith(m[1]));if(n)P.unshift(...n.map(t=>({t:`${t} where ${pkOf(t)} = ${m[2]}`,k:'Row',run:f=>openTable(t,pkOf(t)+' = '+m[2],'data',f)})));if(/^select\s/i.test(raw))P.unshift({t:raw,k:'Run SQL',run:()=>openQuery(raw,true)})}
+ P=P.slice(0,80);if(pi<0)pi=Math.max(0,P.findIndex(i=>i.c&&i.c.key===S.mru?.find(k=>noDb()?k.startsWith(S.conn):k!==S.conn)))||Math.max(0,P.findIndex(i=>i.c));pi=Math.max(0,Math.min(pi,P.length-1));
+ $('pl').innerHTML=P.map((i,k)=>`${!q&&i.g&&i.g!==P[k-1]?.g?`<div class="px-3 pt-3 pb-1 text-[13px] text-base-content/50">${esc(i.g)}</div>`:''}<div class="${k===pi?'on ':''}flex items-center gap-3 px-3 py-2 rounded-field cursor-pointer aria-selected:bg-primary/20" role="option" aria-selected="${k===pi}" data-p="${k}">${i.c?`<span class="status ${tone(i.c)[1]} flex-none"></span>`:''}<span class="truncate">${mark(i.t,q)}</span><span class="ml-auto whitespace-nowrap text-[13px] text-base-content/50">${esc(q||i.c?i.k:'')}</span>${i.key?`<kbd class="kbd kbd-sm flex-none">${esc(i.key)}</kbd>`:''}</div>${!q&&more[i.g]&&P[k+1]?.g!==i.g?`<div class="px-3 py-1.5 text-[13px] text-base-content/50">${more[i.g]} more, type to find</div>`:''}`).join('')||'<p class="text-base-content/60" style="padding:10px 12px">Nothing found. Try a table name or "settings".</p>';
+ if(pi)$('pl').querySelector('.on')?.scrollIntoView({block:'nearest'});else $('pl').scrollTop=0;
+}
+function palette(){if($('pal').open)return $('pal').close();if($('dlg').open)$('dlg').close();$('q').value='';pi=-1;$('tip').hidden=!S.conn;$('pal').showModal();drawPal();$('q').focus()}
+function choose(k,fresh=false){const i=P[k];if(!i)return;$('pal').close();i.run(fresh)}
+$('q').oninput=()=>{pi=0;drawPal()};
+$('q').onkeydown=e=>{const d={ArrowDown:1,ArrowUp:-1}[e.key]||(e.ctrlKey&&{n:1,p:-1}[e.key]);if(d){e.preventDefault();pi=(pi+d+P.length)%(P.length||1);drawPal()}else if(e.key==='Enter'){e.preventDefault();e.stopPropagation();choose(pi,e.metaKey||e.ctrlKey)}};
+
+/* ---------- actions and events ---------- */
+const ACT={export:exportRows,droprow:dropRow,closerow:closeRow,addcol:()=>addCol(),palette,settings,help,review,close:()=>$('dlg').close(),query:()=>openQuery(),
+ connect(){if(saveConn()){connect(S.conns[S.ci])}},closeform:closeForm,test:testConn,drop(){const c=S.conns[S.ci];if(!c||!live(c))return;forget(c);drawConns();toast('Disconnected from '+c.name)},
+ newconn(){if(S.conn)home();openForm()},
+ delconn(){const c=S.conns[S.ci];modal(`<div class="grid gap-4"><h2 class="text-lg font-semibold">Delete ${esc(c.name)}?</h2><p class="text-base-content/60">Only the saved connection goes away. The database stays.</p><div class="flex items-center gap-2"><span class="flex-1"></span><button class="btn btn-sm" data-do="close">Cancel</button><button class="btn btn-primary btn-sm" data-do="delyes">Delete connection</button></div></div>`)},
+ delyes(){const c=S.conns[S.ci],own=k=>k.startsWith(c.id+'/');forget(c);for(const k in dbs)if(own(k))delete dbs[k];S.edits=S.edits.filter(e=>!own(e.k));S.conns.splice(S.ci,1);$('dlg').close();closeForm();pickConn(Math.min(S.ci,S.conns.length-1));$('clist').focus()},
+ home,disconnect(){const c=conn(),n=S.edits.filter(e=>e.k.startsWith(c.id+'/')).length;home();forget(c);drawConns();if(n)toast(`${n} unsaved change${n>1?'s':''} kept for this connection`)},
+ side(){const d=$('work').dataset;if(d.side)delete d.side;else d.side='open'},insp(){const t=tab();if(!isData())return;t.insp=!t.insp;drawInsp(true);$('grid').focus();stat()},
+ undo(){const l=mine();if(!l.length)return toast('Nothing to undo');S.edits.splice(S.edits.indexOf(l.at(-1)),1);drawGrid()},
+ discard(){S.edits=S.edits.filter(x=>x.k!==S.conn);$('dlg').close();drawGrid()}};
+document.addEventListener('click',e=>{
+ const g=(s)=>e.target.closest(s);let x;
+ if(g('.rs'))return;
+ if(x=g('[data-x]'))return closeTab(+x.dataset.x);
+ if(x=g('[data-view]'))return setView(x.dataset.view);
+ if(x=g('[data-str]'))return openTable(x.dataset.str,undefined,'structure');
+ if(x=g('[data-go]')){const d=x.closest('td'),t=tab();t.a=null;t.r=rowsOf().indexOf(d.parentNode);t.c=d.cellIndex;return follow()}
+ if(x=g('[data-to]'))return goTo(x.dataset.to,x.dataset.f);
+ if(x=g('[data-new]'))return newObj(x.dataset.new);
+ if(x=g('[data-r]')){pickRun(+x.dataset.r);return $('grid').focus()}
+ if(x=g('[data-rm]'))return rmCol(+x.dataset.rm);
+ if(x=g('[data-do]'))return ACT[x.dataset.do]();
+ if(x=g('[data-p]'))return choose(+x.dataset.p,e.metaKey||e.ctrlKey);
+ if(x=g('[data-c]')){pickConn(+x.dataset.c);return connect(S.conns[S.ci])}
+ if(x=g('[data-t],[data-sec]'))return openItem(x,e.metaKey||e.ctrlKey);
+ if(x=g('[data-s]')){const i=+x.dataset.s;if(tab().form)closeRow();pickRow(i);if(!parts(tab().name)[i].n)openRow();return}
+ if(x=g('[data-tab]')){S.at=+x.dataset.tab;draw();return focusMain()}
+ if(x=g('[data-h]'))return sortBy(+x.dataset.h);
+ if(x=g('[data-w]'))return complete(x.dataset.w);
+ if((x=g('#grid tbody tr:not(.detail)>td'))&&!x.classList.contains('ed')&&isData()){const t=tab();t.a=e.shiftKey?t.a??t.r:null;const f=x.classList.contains('fk')&&(e.metaKey||e.ctrlKey);t.r=rowsOf().indexOf(x.parentNode);t.c=x.cellIndex;if(f)return follow();cursor();drawInsp();stat()}
+});
+document.addEventListener('auxclick',e=>{const tb=e.target.closest('[data-t]');if(tb&&e.button===1){e.preventDefault();return openItem(tb,true)}const x=e.target.closest('[data-tab]');if(x&&e.button===1){e.preventDefault();closeTab(+x.dataset.tab)}});
+document.addEventListener('dblclick',e=>{if(e.target.closest('[data-s]')&&!tab().form)return openRow();const h=e.target.closest('.rs');if(h){const k=h.dataset.rs;if(k==='side'||k==='ed'){cfg[k==='ed'?'edh':k]={side:240,ed:144}[k];applyCfg()}else fitCol(+k);return}if(e.target.closest('#grid tbody tr:not(.detail)>td:not(.ed)')&&!e.target.closest('.go')&&isData())editCell()});
+$('grid').addEventListener('submit',e=>{e.preventDefault();e.target.id==='sform'?saveRow():saveNew()});
+$('grid').addEventListener('input',e=>{
+ if(e.target.closest('#sform'))return previewRow();if(!e.target.closest('#tform'))return;
+ const d=tab().draft,x=e.target;if(x.id==='t-name')d.name=x.value;else{const[i,f]=x.dataset.d.split('.'),c=d.cols[i];c[f]=f==='nn'?x.checked:x.value;if(f==='fk'&&x.value&&!c.t){c.t=db()[x.value].cols[0].t;$(`t-${i}-t`).value=c.t}}
+ previewNew(true);
+});
+$('cform').onsubmit=e=>{e.preventDefault();if(saveConn())toast('Connection saved')};
+$('cform').addEventListener('paste',pasteUrl);
+$('cform').addEventListener('input',e=>{testMsg('');if(e.target.id==='f-ssh')sshBox()});
+$('f-type').onchange=e=>{if(/^(5432|3306)?$/.test($('f-port').value))$('f-port').value=e.target.value==='MySQL'?3306:5432};
+$('tool').addEventListener('focusout',()=>setTimeout(()=>{const t=tab();if(t?.fopen&&!t.filter&&document.activeElement?.id!=='filter'){t.fopen=false;$('tool').hidden=true}}));
+$('tool').oninput=e=>{if(e.target.id==='filter'){const t=tab();t.filter=e.target.value;t.view='data';t.r=0;t.a=null;drawTabs();drawGrid()}};
+$('sql').oninput=()=>{const t=tab();t.sql=$('sql').value;if(t.kind==='code'){t.err='';delete t.sure}hl()};$('sql').onscroll=()=>$('hl').scrollTop=$('sql').scrollTop;$('sql').onkeyup=$('sql').onclick=$('sql').onselect=hl;
+$('grid').addEventListener('change',e=>{if(e.target.closest('#detail'))fieldDone(e.target)});
+new ResizeObserver(()=>$('grid').style.setProperty('--gw',$('grid').clientWidth+'px')).observe($('grid'));
+$('dlg').addEventListener('input',e=>{const i=e.target.id;if(!i.startsWith('s-'))return;const k=i.slice(2);cfg[k]=e.target.type==='checkbox'?e.target.checked:k==='limit'?+e.target.value:e.target.value;applyCfg();if(S.conn)drawGrid()});
+for(const d of[$('dlg'),$('pal')])d.addEventListener('click',e=>{if(e.target===d)d.close()});
+document.addEventListener('focusin',stat);
+
+document.addEventListener('keydown',e=>{
+ const k=e.key.length===1?e.key.toLowerCase():e.key,mod=e.metaKey||e.ctrlKey,a=document.activeElement,typing=/INPUT|TEXTAREA|SELECT/.test(a?.tagName);
+ const ok=()=>e.preventDefault();
+ if(mod&&k==='k'){ok();return palette()}
+ if(mod&&k===','){ok();if($('pal').open)$('pal').close();return settings()}
+ if($('pal').open||$('dlg').open)return;
+ if(editing&&$('cform').contains(a)){
+  if(e.altKey&&k==='Enter'){ok();testConn()}else if(mod&&k==='Enter'){ok();ACT.connect()}else if(mod&&k==='s'){ok();$('cform').requestSubmit()}else if(k==='Escape'){ok();closeForm()}
+  else if(a.tagName==='INPUT'&&(k==='ArrowDown'||k==='ArrowUp')){const l=[...$('cform').querySelectorAll('input,select')].filter(x=>x.offsetParent),n=l[l.indexOf(a)+(k==='ArrowDown'?1:-1)];if(n){ok();n.focus();n.select?.()}}
+  return;
+ }
+ const F=a?.closest?.('#sform,#tform');
+ if(F){
+  if(k==='Escape'){ok();return F.id==='sform'?closeRow():$('grid').focus()}
+  if(mod&&(k==='Enter'||k==='s')){ok();return F.requestSubmit()}
+  if(F.id==='tform'&&a.tagName==='INPUT'&&!mod&&!e.altKey){
+   const[i,f]=(a.dataset.d||'-1.n').split('.'),l=tab().draft.cols,go=j=>{const x=$(`t-${j}-${f}`)||$(`t-${j}-n`);x?.focus();x?.select?.()};
+   if(k==='Enter'){ok();+i+1<l.length?go(+i+1):addCol()}
+   else if(k==='ArrowDown'&&a.type!=='checkbox'){ok();go(+i+1)}else if(k==='ArrowUp'&&a.type!=='checkbox'){ok();+i>0?go(+i-1):$('t-name').focus()}
+   else if(k==='Backspace'&&f==='n'&&+i>0&&!a.value&&!l[i].t){ok();rmCol(+i)}
+  }
+  return;
+ }
+ if(a?.closest?.('#xp')){if(k==='Escape'||mod&&k==='e'){ok();closeXp()}else if(mod&&(k==='Enter'||k==='s')){ok();$('xp').requestSubmit()}return}
+ const D=a?.closest?.('#detail');
+ if(D&&!mod){
+  if(k==='Escape'){ok();if('v'in a.dataset)a.value=a.dataset.v;return $('grid').focus()}
+  if(a.tagName==='INPUT'){
+   if(k==='Enter'){ok();return $('grid').focus()}
+   if(k==='ArrowDown'||k==='ArrowUp'){const l=[...D.querySelectorAll('input')],n=l[l.indexOf(a)+(k==='ArrowDown'?1:-1)];ok();if(n){n.focus();n.select()}}
+  }
+  return;
+ }
+ if(mod&&k==='e'&&S.conn){ok();return exportRows()}
+ if(mod&&(k==='s'||k==='Enter')&&S.conn&&tab()?.kind==='code'&&tab().sql!=null&&a!==$('tlist')){ok();return saveCode()}
+ if(mod&&k==='s'){ok();if(S.conn){a?.blur?.();setTimeout(review)}return}
+ if(mod&&k==='Enter'&&S.conn&&a===$('tlist')){ok();return openItem($('tlist').querySelector('.on'),true)}
+ if(mod&&k==='Enter'){ok();return S.conn?runTab(e.shiftKey):connect(S.conns[S.ci])}
+ if(mod&&k==='f'&&S.conn&&tab()?.kind==='table'){ok();return openFilter()}
+ if(mod&&k==='a'&&S.conn&&a===$('grid')&&isData()){ok();const t=tab();t.a=0;t.r=V.rows.length-1;cursor();return stat()}
+ if(mod||e.altKey)return;
+ if(k==='?'&&!typing){ok();return help()}
+ if(!S.conn){
+  if(k==='n'){ok();return ACT.newconn()}
+  if(k==='Backspace'&&S.conns[S.ci]){ok();return ACT.delconn()}
+  if(k==='x'&&e.shiftKey){ok();return ACT.drop()}
+  if(k==='e'&&S.conns[S.ci]){ok();return openForm(S.ci)}
+  if(a?.tagName==='BUTTON'&&k==='Enter')return;
+  const d={ArrowDown:1,ArrowUp:-1,j:1,k:-1}[k];if(d){ok();pickConn(S.ci+d);$('clist').focus()}
+  if(k==='Enter'){ok();S.conns[S.ci]?connect(S.conns[S.ci]):ACT.newconn()}
+  return;
+ }
+ if(e.shiftKey&&!typing&&e.code==='Digit0'){ok();return home()}
+ if(e.shiftKey&&!typing&&k==='x'){ok();return ACT.disconnect()}
+ const t=tab();
+ if(a?.id==='filter'){if(['Enter','Escape','ArrowDown'].includes(k)){ok();if(k==='Escape')t.filter='';t.fopen=false;draw();$('grid').focus()}return}
+ if(a===$('sql')){if(k==='Escape'){ok();t.kind==='code'?cancelCode():$('grid').focus()}if(k==='Tab'&&!e.shiftKey){const l=words()[1];if(l.length){ok();complete(l[0])}}return}
+ if(typing){if(k==='Escape'){ok();a.blur();setTimeout(()=>$('grid').focus())}return}
+ if(a?.tagName==='BUTTON'&&(k==='Enter'||k===' '||k==='Tab'))return;
+ const dig=e.code.match(/^Digit([1-9])$/);if(dig&&!e.shiftKey){if(S.tabs[dig[1]-1]){ok();S.at=dig[1]-1;draw();focusMain()}return}
+ const mv={ArrowDown:[1,0],ArrowUp:[-1,0],ArrowLeft:[0,-1],ArrowRight:[0,1],...(cfg.vim?{j:[1,0],k:[-1,0],h:[0,-1],l:[0,1]}:{}),PageDown:[15,0],PageUp:[-15,0],Home:[0,-99],End:[0,99]}[k];
+ if(a===$('tlist')){
+  if(mv){ok();const l=side(),x=l[ti];
+   if(mv[1]>0&&Math.abs(mv[1])===1)return x?.h&&!isOpen(x.h)?fold(x.h,false):$('grid').focus();
+   if(mv[1]===-1){const h=l.slice(0,ti+1).findLast(y=>y.h)?.h;return h&&fold(h,true)}
+   ti=mv[1]?(mv[1]<0?0:l.length-1):ti+mv[0];drawSide();return seeSide()}
+  if(k==='Enter')return openItem($('tlist').querySelector('.on'));
+  const x=side()[ti];
+  if((x?.hk||x?.k)==='db'&&['n','e','Backspace','Delete'].includes(k))return ok();
+  if(k==='n'){ok();return newObj(x.hk||x.k)}
+  if((k==='Backspace'||k==='Delete')&&x?.n){ok();return dropObj(x.k,x.n)}
+  if(k==='e'&&x?.n){ok();if(x.k==='table')return openTable(x.n,undefined,'structure');x.k==='view'?openTable(x.n,undefined,'structure'):openCode(x.k,x.n);return editCode()}
+ }else if(a===$('grid')&&t?.kind==='table'&&t.view==='structure'&&!isView(t)&&(mv||['Enter','F2','e','n','Backspace','Delete','y','o'].includes(k))&&!(e.shiftKey&&!mv)){
+  ok();const r=parts(t.name)[t.sr];
+  if(mv){if(mv[1])return mv[1]===-1?$('tlist').focus():mv[1]===1?null:pickRow(mv[1]<0?0:1e3);if(mv[0]>0&&t.sr===parts(t.name).length-1)return void($('grid').scrollTop+=63);return pickRow(t.sr+mv[0])}
+  if(k==='n')return newRow();if(k==='Backspace'||k==='Delete')return dropRow();if(k==='y')return clip(ddlOf(t.name));
+  if(k==='o')return r.c?.fk?openTable(r.c.fk):r.k==='trigger'&&r.n?openCode('trigger',r.n):toast('Nothing linked here');
+  return openRow();
+ }else if(mv){
+  ok();if(t?.kind==='query'&&e.shiftKey&&Math.abs(mv[1])===1&&t.runs?.length>1)return pickRun(Math.max(0,Math.min(t.runs.length-1,t.ri+mv[1])));if(!isData()){if(mv[1]<0)$('tlist').focus();else $('grid').scrollTop+=mv[0]*21;return}
+  if(k==='ArrowLeft'&&!t.c)return $('tlist').focus();
+  if(k==='ArrowUp'&&!t.r&&!e.shiftKey)return t.kind==='query'?$('sql').focus():t.filter&&$('filter').focus();
+  if(e.shiftKey&&mv[0])t.a??=t.r;else t.a=null;
+  return move(...mv);
+ }
+ if(k==='t'&&e.shiftKey){ok();return reopen()}
+ if(a===$('grid')&&t?.kind==='new'&&k==='Enter'){ok();return focusMain()}
+ if(a===$('grid')&&defOf(t)){if(k==='e'||k==='Enter'){ok();return editCode()}if(k==='Backspace'||k==='Delete'){ok();return dropObj(t.kind==='code'?t.ck:'view',t.name)}if(k==='y')return clip(defOf(t));if(k==='o'){const y=links(t)[0];return y&&goLink(y)}}
+ if(a===$('grid')&&isData()){
+  if(k==='Tab'){const d=e.shiftKey?-1:1,n=t.r*V.cols.length+t.c+d;if(n<0||n>=V.rows.length*V.cols.length)return;ok();t.a=null;return move(Math.floor(n/V.cols.length)-t.r,n%V.cols.length-t.c)}
+  if((k==='Enter'||k==='F2')&&t.insp){ok();const n=$('i-'+(t.c||1))||$('i-0');n.focus();return n.select()}
+  if(k==='Enter'||k==='F2'){ok();return editCell()}
+  if(k===' '){ok();return ACT.insp()}
+  if(k==='o')return follow();
+  if(k==='c'){ok();return copyTo()}
+  if(k==='t')return sortBy(t.c);
+  if(k==='y')return copyCell();
+ }
+ if(k==='f'&&t?.kind==='table'){ok();openFilter()}
+ else if(k==='s'){ok();$('tlist').focus()}
+ else if(k==='q'){ok();openQuery()}
+ else if(k==='n'&&t?.kind==='table'){ok();again()}
+ else if(k==='x')closeTab();
+ else if(k==='u')ACT.undo();
+ else if(k==='d'&&t?.kind==='table'){t.view=t.view==='data'?'structure':'data';draw();$('grid').focus()}
+ else if(k==='Escape'){if(xp)closeXp();else if(t?.insp)ACT.insp();else if(a===$('tlist'))home();else $('tlist').focus()}
+});
+function start(d){if(d?.conns)S=d;S.ws??={};
+ for(const c of S.conns){c.prod??=c.env==='production';c.dbs??=[c.db]}
+ if(!S.v){ /* Saved before connections had several databases: keys were bare connection ids */
+  S.v=2;const K=k=>{const c=S.conns.find(c=>c.id===+k);return c?c.id+'/'+c.db:k};if(S.conn)S.conn=K(S.conn);S.ws=Object.fromEntries(Object.entries(S.ws).map(([k,v])=>[K(k),v]));S.edits.forEach(e=>e.k=K(e.k));S.shut?.forEach(x=>x.k=K(x.k));S.mru=S.mru?.map(K);delete S.copyTo;
+  if(S.conns[0]?.name==='Shop production'&&!S.conns.some(c=>c.id===5||c.name==='School'))S.conns.push(SCHOOL);
+ }
+ /* Open tabs can name objects this copy of the data does not have */
+ const has=(k,t)=>{const o=dbOf(k);return t.kind==='table'?!!o[t.name]:t.kind!=='code'||t.sql!=null||(t.ck==='view'?!!o[t.name]:o.$.code.some(x=>x.k===t.ck&&x.n===t.name))};
+ if(S.conn&&!spot(S.conn)){S.conn=null;S.tabs=[]}
+ for(const k in S.ws)if(!spot(k))delete S.ws[k];else S.ws[k].tabs=S.ws[k].tabs.filter(t=>has(k,t));
+ if(S.conn){S.tabs=S.tabs.filter(t=>has(S.conn,t));if(S.ws[S.conn])S.ws[S.conn].tabs=S.tabs;S.at=Math.max(0,Math.min(S.at,S.tabs.length-1))}
+ S.edits=S.edits.filter(e=>spot(e.k)&&dbOf(e.k)[e.t]);
+ applyCfg();show()}
+const hot=window.claude?.hot;hot?.snapshot?.(()=>S);
+if(hot?.ready)hot.ready(start);else start(hot?.data);
+}
+</script>
+</body>
+</html>
