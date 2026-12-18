@@ -1,0 +1,40 @@
+<div
+    #list
+    class="group max-w-4xl min-w-[600px] px-1 pb-4 outline-none"
+    tabindex="0"
+    role="listbox"
+    aria-label="Structure"
+    (focusin)="onEntered()"
+    (keydown)="onKeydown($event)"
+>
+    @for (part of parts(); track $index) {
+        @if (part.heading) {
+            <h3 class="px-3 pt-5 pb-1.5 text-[13px] text-base-content/60">{{ part.heading }}</h3>
+        }
+        @let isSelected = $index === selected();
+        <div
+            class="flex items-center gap-3 rounded-field px-3 font-mono text-[13px] hover:bg-base-200 aria-selected:bg-base-300 group-focus:aria-selected:bg-primary/20"
+            role="option"
+            [style.height.px]="rowHeight()"
+            [attr.aria-selected]="isSelected"
+            (click)="onClick($index, part)"
+            (dblclick)="open()"
+        >
+            @if (part.name) {
+                <span class="w-1/3 flex-none truncate" [class.text-info]="part.kind === 'trigger'" [title]="part.name">{{ part.name }}</span>
+                @for (detail of part.details; track $index) {
+                    <span class="min-w-0 flex-1 truncate text-base-content/60" [title]="detail">{{ detail }}</span>
+                }
+            } @else {
+                <span class="text-base-content/50">New {{ labels[part.kind] }}</span>
+            }
+        </div>
+        @if (isSelected && opened()) {
+            <sdb-structure-form [tab]="tab()" [part]="part" [dropping]="dropping()" (closed)="close()" />
+        }
+    }
+</div>
+<h3 class="px-4 pt-3 pb-1.5 text-[13px] text-base-content/60">DDL</h3>
+@if (definition(); as sql) {
+    <sdb-sql-code class="px-4 pb-8" [sql]="sql" [dialect]="tab().database.dialect" />
+}

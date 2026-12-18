@@ -1,69 +1,217 @@
-import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import {
+    ChangeDetectionStrategy,
+    Component,
+    computed,
+    type ElementRef,
+    inject,
+    input,
+    type OnInit,
+    output,
+    signal,
+    viewChild,
+} from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { distinctUntilChanged, startWith } from 'rxjs';
-import { type DatabaseModel, DatabaseTypes } from '@/services/connection-storage.service';
-import { type OptionDefinition, SelectInputComponent } from '../../ui-utils/form-inputs/select-input/select-input.component';
-import { TextInputComponent } from '../../ui-utils/form-inputs/text-input/text-input.component';
+import { open } from '@tauri-apps/plugin-dialog';
+import {
+    type ConnectionConfig,
+    commands,
+    type DatabaseType,
+    type SavedConnection,
+    type SecretsInput,
+    type TlsMode,
+} from '@tauri-bindings';
+import { DEFAULT_PORTS, parseConnectionUrl } from '@/models/connection-url';
+import { call, isKind, messageOf } from '@/services/backend';
+import { SelectInputComponent, TextInputComponent } from '@/ui-utils/form-inputs';
+import type { OptionDefinition } from '@/ui-utils/form-inputs/select-input/select-input.component';
+import { KeysPipe } from '@/ui-utils/keys/keys.pipe';
 
-const DefaultPorts = {
-    [DatabaseTypes.PostgreSQL]: 5432,
-    [DatabaseTypes.MySQL]: 3306,
-};
+export interface ConnectionDraft {
+    config: ConnectionConfig;
+    secrets: SecretsInput;
+    /** Connect right after saving. */
+    connect: boolean;
+}
+
+type TestState = { state: 'running' } | { state: 'ok' | 'failed'; message: string };
+
+const DATABASE_TYPES: OptionDefinition[] = [
+    { value: 'PostgreSQL', label: 'PostgreSQL' },
+    { value: 'MySQL', label: 'MySQL' },
+];
+const TLS_MODES: (OptionDefinition & { value: TlsMode })[] = [
+    { value: 'prefer', label: 'When the server supports it' },
+    { value: 'require', label: 'Always' },
+    { value: 'verify', label: 'Always, and check the certificate' },
+    { value: 'disable', label: 'Never' },
+];
+const PORT = [Validators.required, Validators.min(1), Validators.max(65535)];
 
 @Component({
     selector: 'connection-form',
     templateUrl: './connection-form.component.html',
-    imports: [ReactiveFormsModule, SelectInputComponent, TextInputComponent],
+    imports: [ReactiveFormsModule, SelectInputComponent, TextInputComponent, KeysPipe],
     changeDetection: ChangeDetectionStrategy.OnPush,
+    host: { class: 'block', '(keydown)': 'onKeydown($event)', '(paste)': 'onPaste($event)' },
 })
-export class ConnectionFormComponent {
-    private formBuilder = inject(FormBuilder);
+export class ConnectionFormComponent implements OnInit {
+    private readonly formBuilder = inject(FormBuilder);
+    private readonly root = viewChild.required<ElementRef<HTMLFormElement>>('root');
 
-    public readonly connection = input<DatabaseModel>();
+    /** Left out for a new connection. */
+    public readonly connection = input<SavedConnection>();
+    public readonly error = input<string>();
+    public readonly saved = output<ConnectionDraft>();
+    public readonly cancelled = output<void>();
+    public readonly deleted = output<void>();
 
-    private _isFormValid = signal(true);
-    public readonly isFormValid = this._isFormValid.asReadonly();
+    protected readonly databaseTypes = DATABASE_TYPES;
+    protected readonly tlsModes = TLS_MODES;
+    protected readonly test = signal<TestState | undefined>(undefined);
+    protected readonly secretPlaceholder = computed(() => (this.connection() ? 'Unchanged' : ''));
 
-    public get value(): DatabaseModel {
-        return this.connectionForm.getRawValue();
-    }
-
-    public databaseTypeOptions: OptionDefinition[] = Object.values(DatabaseTypes).map(db => ({ value: db, label: db }));
-    public connectionForm = this.formBuilder.nonNullable.group({
-        db_type: [DatabaseTypes.PostgreSQL],
+    protected readonly form = this.formBuilder.nonNullable.group({
         name: ['', Validators.required],
+        dbType: ['PostgreSQL' as DatabaseType],
         host: ['', Validators.required],
-        port: [DefaultPorts[DatabaseTypes.PostgreSQL], [Validators.required, Validators.min(1), Validators.max(65535)]],
+        port: [DEFAULT_PORTS.PostgreSQL, PORT],
         username: ['', Validators.required],
         password: [''],
-        database_name: ['', Validators.required],
-        is_production: [false],
+        databaseName: [''],
+        isProduction: [false],
+        tls: this.formBuilder.nonNullable.group({ mode: ['prefer' as TlsMode], caFile: [''] }),
+        useSsh: [false],
+        ssh: this.formBuilder.nonNullable.group({
+            host: ['', Validators.required],
+            port: [22, PORT],
+            username: ['', Validators.required],
+            password: [''],
+            keyFile: [''],
+            passphrase: [''],
+        }),
     });
 
+    private readonly values = toSignal(this.form.valueChanges, { initialValue: this.form.value });
+    protected readonly useSsh = computed(() => this.values().useSsh ?? false);
+    protected readonly verifiesTls = computed(() => this.values().tls?.mode === 'verify');
+
     constructor() {
-        this.connectionForm.valueChanges
-            .pipe(
-                startWith(this.connectionForm.value),
-                distinctUntilChanged((prev, curr) => prev.db_type === curr.db_type),
-                takeUntilDestroyed(),
-            )
-            .subscribe(value => {
-                this.connectionForm.patchValue({ port: DefaultPorts[value.db_type || DatabaseTypes.PostgreSQL] }, { emitEvent: false });
-            });
-
-        this.connectionForm.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
-            this._isFormValid.set(this.connectionForm.valid);
+        const { dbType, port, useSsh, ssh } = this.form.controls;
+        ssh.disable();
+        useSsh.valueChanges.pipe(takeUntilDestroyed()).subscribe(on => (on ? ssh.enable() : ssh.disable()));
+        dbType.valueChanges.pipe(takeUntilDestroyed()).subscribe(type => {
+            // A port the user typed stays.
+            if (Object.values(DEFAULT_PORTS).includes(Number(port.value))) port.setValue(DEFAULT_PORTS[type]);
         });
+        this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.test.set(undefined));
+    }
 
-        effect(() => {
-            const connection = this.connection();
-            if (connection) {
-                this.connectionForm.setValue(connection, { emitEvent: false });
-                this._isFormValid.set(this.connectionForm.valid);
-            } else {
-                this.connectionForm.reset();
+    public ngOnInit() {
+        const config = this.connection()?.config;
+        if (!config) return;
+        const { ssh, tls, ...rest } = config;
+        this.form.patchValue({
+            ...rest,
+            tls: { mode: tls?.mode ?? 'prefer', caFile: tls?.caFile ?? '' },
+            useSsh: !!ssh,
+            ssh: { ...ssh, keyFile: ssh?.keyFile ?? '' },
+        });
+    }
+
+    protected submit(connect: boolean) {
+        if (this.isComplete()) this.saved.emit({ ...this.read(), connect });
+    }
+
+    protected async runTest() {
+        if (!this.isComplete() || this.test()?.state === 'running') return;
+        const { config, secrets } = this.read();
+        const running: TestState = { state: 'running' };
+        this.test.set(running);
+        const result = await this.tryConnecting(config, secrets);
+        // Something was typed in the meantime, so the result is about another connection.
+        if (this.test() === running) this.test.set(result);
+    }
+
+    private async tryConnecting(config: ConnectionConfig, secrets: SecretsInput): Promise<TestState> {
+        try {
+            const info = await call(commands.testConnection(this.connection()?.id ?? null, config, secrets, null));
+            return { state: 'ok', message: `Connected to ${info.version}` };
+        } catch (error) {
+            if (isKind(error, 'unknownHost')) {
+                return {
+                    state: 'failed',
+                    message: `SSH host ${error.detail.host} is new. Connect to check its fingerprint.`,
+                };
             }
-        });
+            return { state: 'failed', message: messageOf(error) };
+        }
+    }
+
+    protected async pickFile(target: 'key' | 'ca') {
+        const path = await open({ title: target === 'key' ? 'Choose a private key' : 'Choose a CA certificate' });
+        if (!path) return;
+        if (target === 'key') this.form.controls.ssh.patchValue({ keyFile: path });
+        else this.form.controls.tls.patchValue({ caFile: path });
+    }
+
+    /** A pasted connection string fills in the whole form. */
+    protected onPaste(event: ClipboardEvent) {
+        const parsed = parseConnectionUrl(event.clipboardData?.getData('text') ?? '');
+        if (!parsed) return;
+        event.preventDefault();
+        this.form.patchValue({ ...parsed, name: this.form.value.name || parsed.databaseName || parsed.host });
+    }
+
+    protected onKeydown(event: KeyboardEvent) {
+        const mod = event.metaKey || event.ctrlKey;
+        if (event.key === 'Escape') this.cancelled.emit();
+        else if (mod && event.key === 'Enter') this.submit(true);
+        else if (mod && event.key === 's') this.submit(false);
+        else if (event.altKey && event.key === 'Enter') this.runTest();
+        else return;
+        event.preventDefault();
+    }
+
+    private isComplete(): boolean {
+        if (this.form.valid) return true;
+        this.form.markAllAsTouched();
+        this.root().nativeElement.querySelector<HTMLElement>('input.ng-invalid')?.focus();
+        return false;
+    }
+
+    private read(): { config: ConnectionConfig; secrets: SecretsInput } {
+        const { name, dbType, host, port, username, databaseName, isProduction, password, tls, useSsh, ssh } =
+            this.form.getRawValue();
+        return {
+            config: {
+                name: name.trim(),
+                isProduction,
+                dbType,
+                host: host.trim(),
+                port: Number(port),
+                username: username.trim(),
+                databaseName: databaseName.trim(),
+                tls: { mode: tls.mode, caFile: (tls.mode === 'verify' && tls.caFile.trim()) || null },
+                ssh: useSsh
+                    ? {
+                          host: ssh.host.trim(),
+                          port: Number(ssh.port),
+                          username: ssh.username.trim(),
+                          keyFile: ssh.keyFile.trim() || null,
+                      }
+                    : null,
+            },
+            secrets: {
+                password: this.secret(password),
+                sshPassword: this.secret(ssh.password),
+                sshPassphrase: this.secret(ssh.passphrase),
+            },
+        };
+    }
+
+    /** Null keeps the stored one. A new connection has none, so there empty means empty. */
+    private secret(typed: string): string | null {
+        return typed || (this.connection() ? null : '');
     }
 }

@@ -1,46 +1,115 @@
-<form [formGroup]="connectionForm">
-    <select-input
-        formControlName="db_type"
-        label="Database Type"
-        [options]="databaseTypeOptions">
-    </select-input>
-
+<form
+    #root
+    class="grid max-w-3xl gap-x-4 gap-y-1 rounded-box bg-base-200 p-4 sm:grid-cols-6"
+    autocomplete="off"
+    aria-label="Connection"
+    [formGroup]="form"
+    (ngSubmit)="submit(false)"
+>
     <text-input
+        class="sm:col-span-4"
         formControlName="name"
+        label="Name"
+        size="sm"
         hideRequiredAsterisk
-        label="Connection Name">
-    </text-input>
-
+        autofocusInput
+        [placeholder]="connection() ? '' : 'Or paste postgres://user@host/database'"
+    />
+    <select-input class="sm:col-span-2" formControlName="dbType" label="Type" size="sm" [options]="databaseTypes" />
+    <text-input class="sm:col-span-4" formControlName="host" label="Host" size="sm" hideRequiredAsterisk />
+    <text-input class="sm:col-span-2" formControlName="port" label="Port" size="sm" type="number" hideRequiredAsterisk />
+    <text-input class="sm:col-span-3" formControlName="username" label="User" size="sm" hideRequiredAsterisk />
     <text-input
-        formControlName="host"
-        hideRequiredAsterisk
-        label="Host / IP Address">
-    </text-input>
-
-    <text-input
-        formControlName="port"
-        hideRequiredAsterisk
-        label="Port"
-        type="number"
-    >
-    </text-input>
-
-    <text-input
-        formControlName="database_name"
-        hideRequiredAsterisk
-        label="Database Name">
-    </text-input>
-
-    <text-input
-        formControlName="username"
-        hideRequiredAsterisk
-        label="Username">
-    </text-input>
-
-    <text-input
+        class="sm:col-span-3"
         formControlName="password"
-        hideRequiredAsterisk
         label="Password"
-        type="password">
-    </text-input>
+        size="sm"
+        type="password"
+        [placeholder]="secretPlaceholder()"
+    />
+    <text-input
+        class="sm:col-span-3"
+        formControlName="databaseName"
+        label="Database"
+        size="sm"
+        placeholder="Leave empty to choose after connecting"
+    />
+    <ng-container formGroupName="tls">
+        <select-input class="sm:col-span-3" formControlName="mode" label="Encrypt with TLS" size="sm" [options]="tlsModes" />
+        @if (verifiesTls()) {
+            <text-input class="sm:col-span-6" formControlName="caFile" label="CA certificate, if not a public one" size="sm">
+                <button rightPart type="button" class="btn btn-sm" (click)="pickFile('ca')">Choose</button>
+            </text-input>
+        }
+    </ng-container>
+
+    <div class="flex flex-wrap gap-x-6 gap-y-2 py-2 sm:col-span-6">
+        <label class="flex cursor-pointer items-center gap-2">
+            <input type="checkbox" class="toggle toggle-sm toggle-error" formControlName="isProduction" />
+            Production
+        </label>
+        <label class="flex cursor-pointer items-center gap-2">
+            <input type="checkbox" class="toggle toggle-sm toggle-primary" formControlName="useSsh" />
+            Connect through SSH
+        </label>
+    </div>
+
+    @if (useSsh()) {
+        <div class="unroll sm:col-span-6" formGroupName="ssh">
+            <div class="grid gap-x-4 gap-y-1 sm:grid-cols-6">
+                <text-input class="sm:col-span-4" formControlName="host" label="SSH host" size="sm" hideRequiredAsterisk />
+                <text-input class="sm:col-span-2" formControlName="port" label="SSH port" size="sm" type="number" hideRequiredAsterisk />
+                <text-input class="sm:col-span-3" formControlName="username" label="SSH user" size="sm" hideRequiredAsterisk />
+                <text-input
+                    class="sm:col-span-3"
+                    formControlName="password"
+                    label="SSH password"
+                    size="sm"
+                    type="password"
+                    [placeholder]="secretPlaceholder()"
+                />
+                <text-input class="sm:col-span-3" formControlName="keyFile" label="Private key" size="sm" placeholder="Or the SSH agent">
+                    <button rightPart type="button" class="btn btn-sm" (click)="pickFile('key')">Choose</button>
+                </text-input>
+                <text-input
+                    class="sm:col-span-3"
+                    formControlName="passphrase"
+                    label="Key passphrase"
+                    size="sm"
+                    type="password"
+                    [placeholder]="secretPlaceholder()"
+                />
+            </div>
+        </div>
+    }
+
+    @if (error(); as error) {
+        <p class="text-error sm:col-span-6" role="alert">{{ error }}</p>
+    }
+    <div class="mt-2 flex flex-wrap items-center gap-2 sm:col-span-6">
+        <button type="button" class="btn btn-primary btn-sm" (click)="submit(true)">
+            Connect <kbd class="kbd kbd-xs text-base-content">{{ 'mod+Enter' | keys }}</kbd>
+        </button>
+        <button type="submit" class="btn btn-sm">Save</button>
+        <button type="button" class="btn btn-sm" (click)="runTest()">Test</button>
+        @if (test(); as test) {
+            <span
+                class="flex items-center gap-2"
+                role="status"
+                [class.text-error]="test.state === 'failed'"
+                [class.text-success]="test.state === 'ok'"
+            >
+                @if (test.state === 'running') {
+                    <span class="loading loading-spinner loading-xs"></span> Connecting
+                } @else {
+                    {{ test.message }}
+                }
+            </span>
+        }
+        <span class="flex-1"></span>
+        @if (connection()) {
+            <button type="button" class="btn btn-ghost btn-sm text-error" (click)="deleted.emit()">Delete</button>
+        }
+        <button type="button" class="btn btn-ghost btn-sm" (click)="cancelled.emit()">Cancel <kbd class="kbd kbd-xs">Esc</kbd></button>
+    </div>
 </form>

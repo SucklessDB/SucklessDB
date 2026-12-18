@@ -14,13 +14,16 @@
         @if(type() === 'textarea') {
         <textarea
             [formControl]="control"
+            [attr.aria-label]="label()"
             [placeholder]="placeholder()"
             class="textarea w-full {{ textareaSizeClass() }}"
             [ngClass]="{ 'textarea-error': showError() }"
         ></textarea>
         } @else {
         <input
+            #field
             [formControl]="control"
+            [attr.aria-label]="label()"
             [type]="type()"
             class="input w-full {{ inputSizeClass() }}"
             [placeholder]="placeholder()"

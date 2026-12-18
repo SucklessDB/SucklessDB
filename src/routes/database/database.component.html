@@ -1,3 +1,73 @@
-<div>
-
+<div class="relative min-h-0 min-w-0">
+    <sdb-sidebar class="h-full" />
+    <sdb-resize-handle
+        [size]="settings.value().sidebarWidth"
+        [min]="150"
+        [max]="600"
+        (resized)="settings.update({ sidebarWidth: $event })"
+        (reset)="settings.update({ sidebarWidth: 240 })"
+    />
 </div>
+
+<main class="flex min-h-0 min-w-0 flex-col">
+    @if (database(); as database) {
+        <sdb-tab-bar [database]="database" />
+        @if (database.panel(); as panel) {
+            <section class="unroll max-h-[65%] flex-none overflow-y-auto border-b border-base-content/10 bg-base-200">
+                <div>
+                    @if (panel === 'review') {
+                        <sdb-review-panel [database]="database" />
+                    } @else if (panel === 'drop') {
+                        @if (database.dropping(); as object) {
+                            <sdb-drop-panel [database]="database" [object]="object" />
+                        }
+                    } @else if (panel === 'copy') {
+                        @if (copied(); as tab) {
+                            <sdb-copy-panel [database]="database" [tab]="tab" />
+                        }
+                    } @else if (panel === 'export') {
+                        @if (exported(); as tab) {
+                            <sdb-export-panel [database]="database" [tab]="tab" />
+                        }
+                    }
+                </div>
+            </section>
+        }
+        @for (tab of shown(); track tab.id) {
+            @switch (tab.kind) {
+                @case ('table') {
+                    <sdb-table-view [tab]="tab" />
+                }
+                @case ('query') {
+                    <sdb-query-view [tab]="tab" />
+                }
+                @case ('definition') {
+                    <sdb-definition-view [tab]="tab" />
+                }
+                @case ('newTable') {
+                    <sdb-new-table-view [tab]="tab" />
+                }
+            }
+        } @empty {
+            <p class="m-auto text-base-content/50">Pick a table on the left, or press {{ 'mod+k' | keys }}</p>
+        }
+    } @else {
+        <p class="m-auto text-base-content/50">Pick a database on the left, or press {{ 'mod+k' | keys }}</p>
+    }
+</main>
+
+<sdb-status-bar class="col-span-full">
+    @if (unsaved(); as count) {
+        <button type="button" class="btn btn-primary btn-xs" (click)="review()">
+            Review {{ plural(count, 'change') }} {{ 'mod+s' | keys }}
+        </button>
+    }
+    @if (table(); as tab) {
+        @if (tab.loading()) {
+            <span class="loading loading-spinner loading-xs text-primary"></span>
+        } @else {
+            <span>{{ rowSummary() }}</span>
+            <span>{{ tab.elapsedMs() | duration }}</span>
+        }
+    }
+</sdb-status-bar>

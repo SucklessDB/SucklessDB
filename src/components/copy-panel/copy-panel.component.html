@@ -1,0 +1,74 @@
+<form class="grid gap-x-6 gap-y-4 p-4 text-[13px] md:grid-cols-[minmax(0,30rem)_minmax(0,1fr)]" autocomplete="off" (ngSubmit)="copy()">
+    <div class="grid content-start gap-2.5">
+        <h2 class="text-sm font-medium">Copy rows of {{ title() }} to another database</h2>
+        @if (!connections().length) {
+            <p class="text-base-content/60">There is no other {{ database().dialect }} database to copy to. Add a connection first.</p>
+        } @else {
+            <div class="flex items-center gap-3">
+                <span class="w-32 text-base-content/60">To</span>
+                <select class="select select-sm w-40" name="connection" aria-label="Connection" [(ngModel)]="connectionId">
+                    @for (connection of connections(); track connection.id) {
+                        <option [value]="connection.id">{{ connection.config.name }}</option>
+                    }
+                </select>
+                @if (databases(); as databases) {
+                    <select class="select select-sm w-40" name="database" aria-label="Database" [(ngModel)]="databaseName">
+                        @for (name of databases; track name) {
+                            <option [value]="name">{{ name }}</option>
+                        }
+                    </select>
+                } @else if (!error()) {
+                    <span class="loading loading-spinner loading-sm text-primary"></span>
+                }
+            </div>
+            <div class="flex items-center gap-3">
+                <span class="w-32 text-base-content/60">Rows</span>
+                <sdb-segmented label="Rows" [options]="scopes()" [(value)]="scope" />
+            </div>
+            <div class="flex items-center gap-3">
+                <span class="w-32 text-base-content/60">Existing rows</span>
+                <sdb-segmented label="Existing rows" [options]="existing" [(value)]="onExisting" />
+            </div>
+            <sdb-checkbox class="ml-35" [(checked)]="includeLinked">Bring the linked rows it lacks</sdb-checkbox>
+            @if (confirmName(); as name) {
+                <label class="flex flex-wrap items-center gap-2 text-error">
+                    This writes to production. Type <strong class="font-mono font-medium">{{ name }}</strong>
+                    <input class="input input-sm w-40 text-base-content" name="confirm" [(ngModel)]="typed" />
+                </label>
+            }
+        }
+        <div class="flex items-center gap-2 pt-1">
+            @if (connections().length) {
+                <button class="btn btn-primary btn-sm" [disabled]="!ready()">{{ action() }}</button>
+            }
+            <button type="button" class="btn btn-ghost btn-sm" (click)="close()">Close <kbd class="kbd kbd-xs">Esc</kbd></button>
+            @if (loading() || writing()) {
+                <span class="loading loading-spinner loading-sm text-primary"></span>
+            }
+        </div>
+    </div>
+    <div class="grid content-start gap-2">
+        @if (lines().length) {
+            <dl class="grid max-w-md gap-1.5 rounded-field bg-base-100 p-3 font-mono">
+                @for (line of lines(); track $index) {
+                    <div class="flex justify-between gap-3" [class]="line.tone">
+                        <dt>{{ line.label }}</dt>
+                        <dd>{{ line.count }}</dd>
+                    </div>
+                }
+                @if (summary()?.missingLinks; as missing) {
+                    <div class="flex justify-between gap-3 text-error">
+                        <dt>Linked rows missing there</dt>
+                        <dd>{{ missing }}</dd>
+                    </div>
+                }
+            </dl>
+        }
+        @if (error(); as error) {
+            <p class="whitespace-pre-line text-error" role="alert">{{ error }}</p>
+        }
+        @if (hasUnsaved()) {
+            <p class="text-warning">Unsaved changes in this table are not copied.</p>
+        }
+    </div>
+</form>

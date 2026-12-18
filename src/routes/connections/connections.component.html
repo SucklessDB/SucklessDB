@@ -1,5 +1,153 @@
-<div class="flex flex-row">
-    <connections-list [connections]="connections()" static></connections-list>
+<header class="flex items-center gap-3 border-b border-base-content/10 bg-base-200 px-5">
+    <sdb-logo />
+    <h1 class="text-base font-medium">SucklessDB</h1>
+</header>
 
-    <router-outlet></router-outlet>
+<div class="flex flex-col overflow-auto p-2">
+    <div
+        #list
+        class="group flex-none outline-none"
+        tabindex="0"
+        role="listbox"
+        aria-label="Connections"
+        (focusin)="onEntered()"
+        (keydown)="$event.target === list && onKeydown($event)"
+    >
+        <div
+            class="flex h-10 items-center gap-3 rounded-field px-3 text-base-content/60 hover:bg-base-200 hover:text-base-content aria-selected:bg-base-300 aria-selected:text-base-content group-focus:aria-selected:bg-primary/15"
+            role="option"
+            [attr.aria-selected]="selectedId() === NEW"
+            (click)="activate(NEW)"
+        >
+            <svg class="w-6 flex-none" viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-dasharray="2 2" aria-hidden="true">
+                <path d="M1.5 5v6a10.5 4 0 0 0 21 0V5" />
+                <ellipse cx="12" cy="5" rx="10.5" ry="4" />
+            </svg>
+            <span class="flex-1">New connection</span>
+            <span class="font-mono text-[13px] text-base-content/50">N</span>
+        </div>
+        @if (unrolled() === 'form' && selectedId() === NEW) {
+            <div class="unroll">
+                <connection-form class="py-1 pl-9" [error]="formError()" (saved)="save($event)" (cancelled)="fold()" />
+            </div>
+        }
+
+        @for (connection of service.connections(); track connection.id) {
+            @let config = connection.config;
+            @let isSelected = connection.id === selectedId();
+            @let attempt = attemptOf(connection);
+            <div
+                class="group/row flex h-10 items-center gap-3 rounded-field px-3 text-base-content/75 hover:bg-base-200 aria-selected:bg-base-300 aria-selected:text-base-content group-focus:aria-selected:bg-primary/15"
+                role="option"
+                [title]="config.isProduction ? 'Production' : ''"
+                [attr.aria-selected]="isSelected"
+                (click)="activate(connection.id)"
+            >
+                @if (attempt?.state === 'connecting') {
+                    <span class="loading loading-spinner loading-sm w-6 text-primary"></span>
+                } @else {
+                    <svg
+                        class="w-6 flex-none"
+                        [class]="config.isProduction ? 'text-error' : 'text-success'"
+                        viewBox="0 0 24 16"
+                        fill="currentColor"
+                        aria-hidden="true"
+                    >
+                        <path opacity=".5" d="M1 5v6a11 4.5 0 0 0 22 0V5" />
+                        <ellipse cx="12" cy="5" rx="11" ry="4.5" />
+                    </svg>
+                }
+                <span class="w-56 truncate font-medium">{{ config.name }}</span>
+                <span class="min-w-0 flex-1 truncate font-mono text-[13px] text-base-content/50">
+                    {{ config.host }}
+                    @if (config.ssh; as ssh) {
+                        <span class="text-base-content/35">via {{ ssh.host }}</span>
+                    }
+                </span>
+                @if (unsaved(connection); as unsaved) {
+                    <span class="text-[13px] text-warning">{{ unsaved }}</span>
+                }
+                @if (workspace.sessions()[connection.id]) {
+                    <span class="text-[13px] text-primary">connected</span>
+                }
+                <button
+                    type="button"
+                    class="invisible rounded px-2 py-0.5 text-[13px] text-base-content/60 group-hover/row:visible hover:bg-base-content/15 hover:text-base-content"
+                    tabindex="-1"
+                    (click)="select(connection.id); unroll('form'); $event.stopPropagation()"
+                >
+                    Edit
+                </button>
+            </div>
+
+            @if (isSelected && unrolled() === 'form') {
+                <div class="unroll">
+                    <connection-form
+                        class="py-1 pl-9"
+                        [connection]="connection"
+                        [error]="formError()"
+                        (saved)="save($event)"
+                        (cancelled)="fold()"
+                        (deleted)="unroll('delete')"
+                    />
+                </div>
+            } @else if (isSelected && unrolled() === 'delete') {
+                <div class="unroll">
+                    <form class="flex flex-wrap items-center gap-2 py-2 pl-12" (ngSubmit)="delete(connection)" (keydown.escape)="fold()">
+                        <p class="mr-2">
+                            Delete the saved connection {{ config.name }}? The database stays.
+                            @if (unsaved(connection); as unsaved) {
+                                <span class="text-warning">You will lose {{ unsaved }}.</span>
+                            }
+                        </p>
+                        <button class="btn btn-error btn-sm" sdbAutofocus>Delete connection</button>
+                        <button type="button" class="btn btn-ghost btn-sm" (click)="fold()">Cancel</button>
+                        @if (formError(); as error) {
+                            <p class="w-full text-error" role="alert">{{ error }}</p>
+                        }
+                    </form>
+                </div>
+            }
+            @if (attempt && failure(attempt); as message) {
+                <div class="unroll">
+                    <div class="flex flex-wrap items-center gap-2 py-2 pl-12" role="alert">
+                        <p class="mr-2 max-w-2xl whitespace-pre-line text-error">{{ message }}</p>
+                        <button type="button" class="btn btn-sm" (click)="connector.connect(connection)">Try again</button>
+                        <button type="button" class="btn btn-ghost btn-sm" (click)="unroll('form')">Edit</button>
+                    </div>
+                </div>
+            }
+            @if (attempt && unknownHost(attempt); as host) {
+                <div class="unroll">
+                    <div class="grid justify-items-start gap-2 py-2 pl-12" role="alert">
+                        <p>First time connecting to the SSH host {{ host.host }}:{{ host.port }}. Check that this is its fingerprint:</p>
+                        <code class="rounded-field bg-base-200 px-2 py-1 select-text">{{ host.fingerprint }}</code>
+                        <div class="flex gap-2">
+                            <button type="button" class="btn btn-primary btn-sm" (click)="connector.connect(connection, host.fingerprint)">
+                                Trust and connect
+                            </button>
+                            <button type="button" class="btn btn-ghost btn-sm" (click)="fold()">Cancel</button>
+                        </div>
+                    </div>
+                </div>
+            }
+        }
+    </div>
+
+    @if (!unrolled()) {
+        <button
+            type="button"
+            class="group/keys m-auto flex flex-col items-center gap-5 p-8 text-base-content/60 hover:text-base-content"
+            aria-label="Open commands"
+            (click)="commands.paletteOpen.set(true)"
+        >
+            <span class="flex gap-3 text-5xl font-medium text-base-content">
+                <span class="keycap">{{ mod }}</span>
+                <span class="keycap">K</span>
+            </span>
+            <span>Search or run any command</span>
+        </button>
+    }
 </div>
+
+<sdb-status-bar />

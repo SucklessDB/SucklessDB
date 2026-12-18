@@ -8,6 +8,8 @@
         "fe:watch": "ng build --watch --configuration development",
         "fe:test": "ng test",
         "fe:lint": "biome check",
+        "e2e": "node --test e2e/*.test.mjs",
+        "e2e:bridge": "cd src-tauri && CARGO_TARGET_DIR=target cargo build --example e2e_bridge",
         "dev": "CARGO_TARGET_DIR=target tauri dev",
         "build": "CARGO_TARGET_DIR=target tauri build"
     },
@@ -24,13 +26,22 @@
         "@angular/forms": "20.3.9",
         "@angular/platform-browser": "20.3.9",
         "@angular/router": "20.3.9",
+        "@codemirror/autocomplete": "^6.20.4",
+        "@codemirror/commands": "^6.11.2",
+        "@codemirror/lang-sql": "^6.10.0",
+        "@codemirror/language": "^6.13.1",
+        "@codemirror/state": "^6.7.6",
+        "@codemirror/view": "^6.44.3",
+        "@fontsource-variable/geist": "^5.3.1",
+        "@fontsource-variable/geist-mono": "^5.3.1",
+        "@lezer/highlight": "^1.2.5",
         "@ng-icons/core": "^32.2.0",
         "@ng-icons/tabler-icons": "^32.2.0",
         "@tauri-apps/api": "^2.9.0",
-        "@tauri-apps/plugin-store": "~2.4.1",
+        "@tauri-apps/plugin-dialog": "^2.9.0",
         "rxjs": "7.8.2",
-        "tslib": "2.8.1",
-        "uuid": "^13.0.0"
+        "style-mod": "^4.1.5",
+        "tslib": "2.8.1"
     },
     "devDependencies": {
         "@angular/build": "20.3.8",
@@ -51,6 +62,7 @@
         "karma-jasmine": "5.1.0",
         "karma-jasmine-html-reporter": "2.1.0",
         "lefthook": "^2.0.2",
+        "playwright-core": "1.66.1",
         "postcss": "^8.5.6",
         "tailwindcss": "^4.1.16",
         "typescript": "5.9.3"

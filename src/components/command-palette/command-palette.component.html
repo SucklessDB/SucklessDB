@@ -1,0 +1,52 @@
+<dialog #dialog class="modal" aria-label="Commands" (close)="closed()" (click)="$event.target === dialog && dialog.close()">
+    @if (service.paletteOpen()) {
+        <div class="modal-box mt-[12vh] flex max-h-[70vh] max-w-2xl flex-col self-start overflow-hidden border border-base-content/15 p-0">
+            <input
+                #input
+                autofocus
+                class="w-full border-b border-base-content/10 bg-transparent px-4.5 py-4 text-lg outline-none"
+                placeholder="Search or run a command"
+                aria-label="Search"
+                autocomplete="off"
+                spellcheck="false"
+                [value]="query()"
+                (input)="type(input.value)"
+                (keydown)="onKeydown($event)"
+            />
+            <div class="flex-1 overflow-auto p-1.5" role="listbox" aria-label="Results">
+                @for (item of items(); track $index) {
+                    @if (item.heading) {
+                        <div class="px-3 pt-3 pb-1 text-[13px] text-base-content/50">{{ item.heading }}</div>
+                    }
+                    <div
+                        class="flex items-center gap-3 rounded-field px-3 py-2 aria-selected:bg-primary/20"
+                        role="option"
+                        [attr.aria-selected]="$index === selected()"
+                        (pointermove)="selected.set($index)"
+                        (click)="choose(item, $event.metaKey || $event.ctrlKey)"
+                    >
+                        @if (item.command.production !== undefined) {
+                            <span class="status flex-none" [class]="item.command.production ? 'status-error' : 'status-success'"></span>
+                        }
+                        <span class="truncate">{{ item.command.title }}</span>
+                        <span class="ml-auto whitespace-nowrap text-[13px] text-base-content/50">{{ item.command.hint }}</span>
+                        @if (item.command.keys; as keys) {
+                            <kbd class="kbd kbd-sm flex-none">{{ keys | keys }}</kbd>
+                        }
+                    </div>
+                    @if (item.hidden) {
+                        <div class="px-3 py-1.5 text-[13px] text-base-content/50">{{ item.hidden }} more, type to find</div>
+                    }
+                } @empty {
+                    <p class="px-3 py-2.5 text-base-content/60">Nothing found. Try the name of a table or "settings".</p>
+                }
+            </div>
+            <div class="flex flex-wrap gap-4 border-t border-base-content/10 px-4 py-2 text-[13px] text-base-content/60">
+                <span><kbd class="kbd kbd-sm">↑</kbd> <kbd class="kbd kbd-sm">↓</kbd> move</span>
+                <span><kbd class="kbd kbd-sm">Enter</kbd> open</span>
+                <span><kbd class="kbd kbd-sm">{{ 'mod+Enter' | keys }}</kbd> in a new tab</span>
+                <span><kbd class="kbd kbd-sm">&gt;</kbd> commands only</span>
+            </div>
+        </div>
+    }
+</dialog>

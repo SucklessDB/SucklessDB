@@ -19,6 +19,7 @@ export abstract class InputBase implements OnInit {
     public help = input<string>();
     public size = input<InputSize>('md');
     public hideRequiredAsterisk = input(false, { transform: booleanAttribute });
+    public autofocusInput = input(false, { transform: booleanAttribute });
     public get control() {
         return this.ngControl.control;
     }

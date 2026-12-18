@@ -1,0 +1,61 @@
+@if (tab().draft(); as draft) {
+    <sdb-sql-editor
+        class="flex-1"
+        [sql]="draft"
+        (sqlChange)="tab().draft.set($event)"
+        [dialect]="tab().database.dialect"
+        [catalog]="tab().database.catalog()"
+        [memory]="tab().editorMemory"
+        (remembered)="tab().editorMemory = $event"
+        (run)="save()"
+        (left)="cancel()"
+        (focusin)="onEntered()"
+    />
+    <div class="grid flex-none gap-3 border-t border-base-content/10 bg-base-200 p-3 text-[13px]">
+        @if (tab().error(); as error) {
+            <p class="font-mono whitespace-pre-line text-error select-text" role="alert">{{ error }}</p>
+        }
+        @if (asking()) {
+            <sdb-confirm-sql
+                action="Save"
+                [statements]="askingSql()"
+                [dialect]="tab().database.dialect"
+                [confirmName]="tab().database.confirmName()"
+                [busy]="tab().saving()"
+                (confirmed)="save()"
+                (cancelled)="asking.set(false)"
+            />
+        } @else {
+            <div class="flex items-center gap-2">
+                <button type="button" class="btn btn-primary btn-sm" [disabled]="tab().saving()" (click)="save()">
+                    Save <kbd class="kbd kbd-xs text-base-content">{{ 'mod+s' | keys }}</kbd>
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" (click)="cancel()">Cancel <kbd class="kbd kbd-xs">Esc</kbd></button>
+                @if (tab().saving()) {
+                    <span class="loading loading-spinner loading-sm text-primary"></span>
+                }
+            </div>
+        }
+    </div>
+} @else {
+    <div #code class="min-h-0 flex-1 overflow-auto px-4 py-3 outline-none" tabindex="0" aria-label="Definition" (focusin)="onEntered()">
+        <div class="flex flex-wrap items-center gap-x-5 gap-y-1 pb-3 text-[13px] text-base-content/60">
+            @for (link of links(); track $index) {
+                <span>
+                    {{ link.relationship }}
+                    <button type="button" class="link font-mono text-info link-hover" (click)="link.open()">{{ link.label }}</button>
+                </span>
+            }
+            @if (tab().sql()) {
+                <button type="button" class="btn btn-xs" (click)="edit()">Edit <kbd class="kbd kbd-xs">E</kbd></button>
+            }
+        </div>
+        @if (tab().sql(); as sql) {
+            <sdb-sql-code [sql]="sql" [dialect]="tab().database.dialect" />
+        } @else if (tab().error(); as error) {
+            <p class="whitespace-pre-line text-error" role="alert">{{ error }}</p>
+        } @else {
+            <span class="loading loading-spinner loading-sm text-primary"></span>
+        }
+    </div>
+}

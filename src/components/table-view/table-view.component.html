@@ -1,0 +1,55 @@
+@if (tab().view() === 'structure') {
+    @if (tab().isTable()) {
+        <sdb-structure-view class="min-h-0 flex-1" [tab]="tab()" />
+    } @else {
+        <sdb-definition-view class="min-h-0 flex-1" [tab]="tab().definition()" />
+    }
+} @else {
+    @if (filterShown()) {
+        <div class="flex flex-none items-center gap-2 border-b border-base-content/10 p-2">
+            <input
+                #filterField
+                class="input input-sm flex-1 font-mono text-[13px]"
+                aria-label="Filter rows"
+                placeholder="Any text, or status = paid and total > 50"
+                autocomplete="off"
+                spellcheck="false"
+                [class.input-error]="tab().error()"
+                [value]="tab().filter()"
+                (input)="tab().typeFilter(filterField.value)"
+                (keydown)="onFilterKeydown($event)"
+                (focus)="onFilterEntered()"
+                (blur)="tab().filterOpen.set(false)"
+            />
+        </div>
+    }
+    @if (tab().error(); as error) {
+        <div class="m-3 grid justify-items-start gap-3">
+            <p class="font-mono text-[13px] whitespace-pre-line text-error select-text" role="alert">{{ error }}</p>
+            <button type="button" class="btn btn-sm" (click)="tab().reload()">Try again</button>
+        </div>
+    } @else {
+        @if (tab().columns().length) {
+            <sdb-data-grid
+                [class.flex-none!]="!tab().rowCount()"
+                [data]="tab()"
+                [cursor]="tab().cursor"
+                (focusin)="onGridEntered()"
+                (followed)="follow($event)"
+                (leftEdge)="focus.focus('sidebar')"
+                (topEdge)="toFilter()"
+            />
+        }
+        @if (!tab().rowCount()) {
+            <p class="flex flex-1 items-start gap-2 p-6 text-base-content/60">
+                @if (tab().loading()) {
+                    <span class="loading loading-spinner loading-sm text-primary"></span> Reading rows
+                } @else if (tab().filter()) {
+                    No rows match.
+                } @else {
+                    No rows yet.
+                }
+            </p>
+        }
+    }
+}

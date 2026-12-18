@@ -1,0 +1,40 @@
+import { effect, Injectable, inject, signal } from '@angular/core';
+import { type ConnectionConfig, commands, type SavedConnection, type SecretsInput } from '@tauri-bindings';
+import { call } from './backend';
+import { WorkspaceService } from './workspace.service';
+
+@Injectable({ providedIn: 'root' })
+export class ConnectionsService {
+    private readonly workspace = inject(WorkspaceService);
+    private readonly all = signal<readonly SavedConnection[]>([]);
+    public readonly connections = this.all.asReadonly();
+    /** The highlighted row. Remembered while the user is in a database. */
+    public readonly selectedId = signal<string | undefined>(undefined);
+
+    constructor() {
+        // Coming back from a database, however it was opened, finds its connection selected.
+        effect(() => {
+            const session = this.workspace.session();
+            if (session) this.selectedId.set(session.connection.id);
+        });
+    }
+
+    public async load() {
+        this.all.set(await call(commands.listConnections()));
+    }
+
+    /** A changed connection has to connect again, so an open one is closed. */
+    public async save(id: string | null, config: ConnectionConfig, secrets: SecretsInput): Promise<SavedConnection> {
+        const savedId = await call(commands.saveConnection(id, config, secrets));
+        if (id) await this.workspace.disconnect(id);
+        await this.load();
+        this.selectedId.set(savedId);
+        return { id: savedId, config };
+    }
+
+    public async delete(id: string) {
+        await this.workspace.disconnect(id);
+        await call(commands.deleteConnection(id));
+        await this.load();
+    }
+}

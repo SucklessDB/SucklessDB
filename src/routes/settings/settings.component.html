@@ -1,0 +1,48 @@
+<sdb-page title="Settings">
+    <div class="grid gap-5">
+        <div class="flex items-center justify-between gap-6">
+            Row height
+            <sdb-segmented
+                label="Row height"
+                [options]="rowHeights"
+                [value]="settings.value().rowHeight"
+                (valueChange)="settings.update({ rowHeight: $event })"
+            />
+        </div>
+        <div class="flex items-center justify-between gap-6">
+            Rows read at a time
+            <sdb-segmented
+                label="Rows read at a time"
+                [options]="pageSizes"
+                [value]="settings.value().pageSize.toString()"
+                (valueChange)="setPageSize($event)"
+            />
+        </div>
+        <label class="flex items-center justify-between gap-6">
+            Show NULL as
+            <input
+                class="input input-sm w-32 font-mono"
+                [ngModel]="settings.value().nullText"
+                (ngModelChange)="settings.update({ nullText: $event })"
+            />
+        </label>
+        <label class="flex cursor-pointer items-center justify-between gap-6">
+            Move with H J K L
+            <input
+                type="checkbox"
+                class="toggle toggle-primary toggle-sm"
+                [ngModel]="settings.value().vimKeys"
+                (ngModelChange)="settings.update({ vimKeys: $event })"
+            />
+        </label>
+        <label class="flex cursor-pointer items-center justify-between gap-6">
+            Type the database name before writing to production
+            <input
+                type="checkbox"
+                class="toggle toggle-primary toggle-sm"
+                [ngModel]="settings.value().confirmProduction"
+                (ngModelChange)="settings.update({ confirmProduction: $event })"
+            />
+        </label>
+    </div>
+</sdb-page>

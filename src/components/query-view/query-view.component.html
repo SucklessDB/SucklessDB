@@ -1,0 +1,88 @@
+<div class="relative flex flex-none flex-col border-b border-base-content/10" [style.height.px]="settings.value().editorHeight">
+    <sdb-sql-editor
+        class="flex-1"
+        [(sql)]="tab().sql"
+        [dialect]="tab().database.dialect"
+        [catalog]="tab().database.catalog()"
+        [errorAt]="errorAt()"
+        [memory]="tab().editorMemory"
+        (remembered)="tab().editorMemory = $event"
+        (run)="run($event)"
+        (left)="toResults()"
+        (focusin)="onEditorEntered()"
+    />
+    <sdb-resize-handle
+        axis="y"
+        [size]="settings.value().editorHeight"
+        [min]="66"
+        [max]="700"
+        (resized)="settings.update({ editorHeight: $event })"
+        (reset)="settings.update({ editorHeight: 180 })"
+    />
+</div>
+
+@if (asking()) {
+    <div class="unroll flex-none border-b border-base-content/10 bg-base-200">
+        <sdb-confirm-sql
+            class="p-4"
+            action="Run"
+            [statements]="askingSql()"
+            [dialect]="tab().database.dialect"
+            [confirmName]="tab().database.confirmName()"
+            (confirmed)="confirm()"
+            (cancelled)="decline()"
+        />
+    </div>
+}
+
+@if (tab().planned() > 1 && tab().runs().length) {
+    <div class="flex flex-none overflow-x-auto border-b border-base-content/10 bg-base-200 text-[13px]">
+        @for (run of tab().runs(); track $index) {
+            <button
+                type="button"
+                class="flex h-8 flex-none items-center gap-2 border-r border-base-content/10 px-3 hover:bg-base-300 aria-pressed:bg-base-100 aria-pressed:shadow-[inset_0_2px_var(--color-primary)]"
+                [class.text-error]="run.error()"
+                [attr.aria-pressed]="$index === tab().selected()"
+                [title]="run.sql"
+                (click)="select($index)"
+            >
+                <span class="text-base-content/50">{{ $index + 1 }}</span>
+                <span class="max-w-52 truncate font-mono">{{ summary(run.sql) }}</span>
+                <span class="text-base-content/60">{{ run.error() ? 'failed' : plural(run.result()?.total ?? 0, 'row') }}</span>
+            </button>
+        }
+        @if (stoppedEarly()) {
+            <span class="flex flex-none items-center px-3 text-error">Stopped at {{ tab().runs().length }} of {{ tab().planned() }}</span>
+        }
+    </div>
+}
+
+@if (tab().runningId()) {
+    <div class="flex items-center gap-3 p-6 text-base-content/60">
+        <span class="loading loading-spinner loading-sm text-primary"></span> Running
+        <button type="button" class="btn btn-sm" (click)="tab().cancel()">Cancel <kbd class="kbd kbd-xs">{{ 'mod+.' | keys }}</kbd></button>
+    </div>
+} @else if (tab().run(); as run) {
+    @if (run.error(); as error) {
+        <p class="m-3 font-mono text-[13px] whitespace-pre-line text-error select-text" role="alert">{{ error.message }}</p>
+    } @else if (run.columns().length) {
+        @for (shown of [run]; track shown) {
+            <sdb-data-grid
+                [data]="shown"
+                [cursor]="shown.cursor"
+                (focusin)="onGridEntered()"
+                (leftEdge)="focus.focus('sidebar')"
+                (topEdge)="focus.focus('editor')"
+            />
+        }
+        <p class="flex-none border-t border-base-content/10 px-3 py-1 text-[13px] text-base-content/60">
+            {{ cut(run) }}{{ plural(run.result()?.total ?? 0, 'row') }}, {{ run.result()?.elapsedMs ?? 0 | duration }}
+        </p>
+    } @else {
+        <p class="p-6 text-base-content/60">
+            Done, {{ plural(run.result()?.total ?? 0, 'row') }} changed in {{ run.result()?.elapsedMs ?? 0 | duration }}.
+        </p>
+    }
+} @else {
+    <p class="p-6 text-base-content/60">Press {{ 'mod+Enter' | keys }} to run the query.</p>
+}

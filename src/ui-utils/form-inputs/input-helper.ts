@@ -1,5 +1,12 @@
 import { Directive, inject } from '@angular/core';
-import { type ControlValueAccessor, FormControlDirective, FormControlName, NG_VALUE_ACCESSOR, NgControl, NgModel } from '@angular/forms';
+import {
+    type ControlValueAccessor,
+    FormControlDirective,
+    FormControlName,
+    NG_VALUE_ACCESSOR,
+    NgControl,
+    NgModel,
+} from '@angular/forms';
 
 @Directive({
     standalone: true,
@@ -30,7 +37,11 @@ export const injectNgControl = () => {
 
     if (!ngControl) throw new Error('Form control not found.');
 
-    if (ngControl instanceof FormControlDirective || ngControl instanceof FormControlName || ngControl instanceof NgModel) {
+    if (
+        ngControl instanceof FormControlDirective ||
+        ngControl instanceof FormControlName ||
+        ngControl instanceof NgModel
+    ) {
         return ngControl;
     }
 

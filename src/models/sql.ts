@@ -1,0 +1,36 @@
+/** Tells what a statement does from its first words. */
+
+const READS = /^(select|show|explain|describe|desc|values|table|set|use|with|begin|start|commit|rollback)\b/i;
+/** Where a statement that starts by reading can still hide a write. */
+const MAY_WRITE = /^(select|with|explain)\b/i;
+const WRITES = /\b(insert|update|delete|merge|create|alter|drop|truncate|replace|into)\b/i;
+const LOCKS = /\bfor\s+(no\s+key\s+)?update\b/gi;
+// MySQL runs what is inside of `/*! … */`, so that is not skipped.
+const LEADING_COMMENTS = /^(?:\s|\(|--.*|#.*|\/\*(?!!)[\s\S]*?\*\/)+/;
+
+/**
+ * Anything not known to only read counts as writing. So does `select 'delete'`:
+ * a needless question is better than a write to production without one.
+ */
+export function writes(sql: string): boolean {
+    const bare = withoutLeadingComments(sql);
+    if (!bare) return false;
+    if (!READS.test(bare)) return true;
+    return MAY_WRITE.test(bare) && WRITES.test(bare.replace(LOCKS, ''));
+}
+
+export function changesStructure(sql: string): boolean {
+    return /^(create|alter|drop|rename|truncate|comment)\b/i.test(withoutLeadingComments(sql));
+}
+
+/** One line for a label. */
+export function summary(sql: string): string {
+    return sql
+        .replace(/--.*|\/\*[\s\S]*?\*\//g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function withoutLeadingComments(sql: string): string {
+    return sql.replace(LEADING_COMMENTS, '');
+}

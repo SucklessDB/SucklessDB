@@ -1,0 +1,63 @@
+<form class="grid gap-x-6 gap-y-4 p-4 text-[13px] md:grid-cols-[minmax(0,27rem)_minmax(0,1fr)]" autocomplete="off" (ngSubmit)="save()">
+    <div class="grid content-start gap-2.5">
+        <div class="flex items-center gap-3">
+            <span class="w-24 text-base-content/60">Format</span>
+            <sdb-segmented
+                label="Format"
+                [options]="formats"
+                [value]="settings.value().exportFormat"
+                (valueChange)="settings.update({ exportFormat: $event })"
+            />
+        </div>
+        <div class="flex items-center gap-3">
+            <span class="w-24 text-base-content/60">Rows</span>
+            <sdb-segmented label="Rows" [options]="scopes()" [(value)]="scope" />
+        </div>
+        @if (settings.value().exportFormat === 'csv') {
+            <div class="flex items-center gap-3">
+                <span class="w-24 text-base-content/60">Separator</span>
+                <sdb-segmented
+                    label="Separator"
+                    [options]="separators"
+                    [value]="settings.value().csvSeparator"
+                    (valueChange)="settings.update({ csvSeparator: $event })"
+                />
+            </div>
+            <sdb-checkbox class="ml-27" [checked]="settings.value().csvHeader" (checkedChange)="settings.update({ csvHeader: $event })">
+                Header row
+            </sdb-checkbox>
+        } @else {
+            <label class="flex items-center gap-3">
+                <span class="w-24 text-base-content/60">Insert into</span>
+                <input class="input input-sm w-56 font-mono text-[13px]" name="target" required [(ngModel)]="target" />
+            </label>
+            @if (isTable()) {
+                <sdb-checkbox
+                    class="ml-27"
+                    [checked]="settings.value().exportCreateTable"
+                    (checkedChange)="settings.update({ exportCreateTable: $event })"
+                >
+                    Create the table too
+                </sdb-checkbox>
+            }
+        }
+        <div class="flex flex-wrap items-center gap-2 pt-1">
+            <button class="btn btn-primary btn-sm" [disabled]="busy()">{{ action() }}</button>
+            <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="copy()">Copy</button>
+            <button type="button" class="btn btn-ghost btn-sm" (click)="close()">Close <kbd class="kbd kbd-xs">Esc</kbd></button>
+            @if (busy()) {
+                <span class="loading loading-spinner loading-sm text-primary"></span>
+            }
+        </div>
+    </div>
+    <div class="grid content-start gap-2">
+        <pre class="h-36 overflow-auto rounded-field bg-base-100 p-3 font-mono leading-relaxed">{{ preview() }}</pre>
+        @if (error(); as error) {
+            <p class="whitespace-pre-line text-error" role="alert">{{ error }}</p>
+        } @else if (hasUnsaved()) {
+            <p class="text-warning">Unsaved changes are not included.</p>
+        } @else if (scopes()[1].disabled) {
+            <p class="text-base-content/60">For just some rows, select them below with ⇧↑ ⇧↓ or ⇧ click.</p>
+        }
+    </div>
+</form>

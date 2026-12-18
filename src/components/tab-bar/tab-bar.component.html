@@ -1,0 +1,58 @@
+<div class="flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]" role="tablist">
+    @for (tab of database().tabs(); track tab.id) {
+        @let active = tab.id === database().activeId();
+        <div
+            class="group/tab flex flex-none cursor-pointer items-center gap-1 border-r border-base-content/10 pr-1.5 pl-4 font-mono text-[13px] text-base-content/60 hover:text-base-content aria-selected:bg-base-100 aria-selected:text-base-content aria-selected:shadow-[inset_0_2px_var(--color-primary)]"
+            role="tab"
+            [attr.aria-selected]="active"
+            (click)="database().activate(tab)"
+            (auxclick)="onMiddleClick($event, tab)"
+        >
+            {{ tab.title() }}
+            @if (filterOf(tab); as filter) {
+                <span class="ml-1 max-w-48 truncate text-base-content/55" [title]="filter">{{ filter }}</span>
+            }
+            <button
+                type="button"
+                class="grid size-5 place-items-center rounded text-base leading-none hover:bg-base-content/15 group-hover/tab:opacity-100"
+                [class.opacity-0]="!active"
+                tabindex="-1"
+                title="Close (X)"
+                [attr.aria-label]="'Close ' + tab.title()"
+                (click)="database().close(tab); $event.stopPropagation()"
+            >
+                ×
+            </button>
+        </div>
+    }
+</div>
+
+<div class="flex flex-none items-center gap-0.5 px-2 text-[13px]">
+    @if (table(); as tab) {
+        @for (view of views; track view) {
+            <button
+                type="button"
+                class="h-7 rounded px-2 text-base-content/60 hover:text-base-content aria-pressed:bg-base-300 aria-pressed:text-base-content"
+                title="Switch between the two (D)"
+                [attr.aria-pressed]="tab.view() === view"
+                (click)="tab.view.set(view)"
+            >
+                {{ view === 'data' ? 'Data' : tab.isTable() ? 'Structure' : 'Definition' }}
+            </button>
+        }
+    }
+    @if (canExport()) {
+        <button
+            type="button"
+            class="ml-1.5 flex h-7 items-center gap-1.5 rounded px-2 text-base-content/60 hover:text-base-content aria-expanded:bg-base-300 aria-expanded:text-base-content"
+            [title]="'Export to CSV or SQL (' + ('mod+e' | keys) + ')'"
+            [attr.aria-expanded]="database().panel() === 'export'"
+            (click)="database().togglePanel('export')"
+        >
+            <svg class="size-3" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 1v6.5M3.5 5L6 7.5 8.5 5M1.5 10.5h9" />
+            </svg>
+            Export
+        </button>
+    }
+</div>
