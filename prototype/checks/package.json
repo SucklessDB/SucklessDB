@@ -1,0 +1,10 @@
+{
+    "name": "sucklessdb-prototype-checks",
+    "private": true,
+    "scripts": {
+        "check": "node run.cjs"
+    },
+    "dependencies": {
+        "playwright-core": "1.66.1"
+    }
+}
