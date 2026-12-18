@@ -41,3 +41,6 @@ testem.log
 # System files
 .DS_Store
 Thumbs.db
+
+# Pictures of failed end-to-end steps
+/e2e/failures
