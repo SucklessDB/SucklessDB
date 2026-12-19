@@ -514,6 +514,17 @@ async fn exports_rows_that_load_back() {
         {
             assert_eq!(text(ExportSource::Query { sql: sql.into() }, csv.clone(), Some(3)).await.1, 3);
         }
+        if db_type == MySQL {
+            // Fails at the sixth row, so a preview must not get there.
+            let sql = "select o.id, o.id, (select 1 from users where o.id > 5) from orders o order by o.id";
+            let failing = || ExportSource::Query { sql: sql.into() };
+            assert_eq!(text(failing(), csv.clone(), Some(3)).await.1, 3);
+            let whole = ExportRequest { source: failing(), format: csv.clone(), limit: None };
+            assert!(server.export(db, whole, Vec::new()).await.is_err());
+            // The limit does not stay for the next export.
+            let sql = "select id, id from orders";
+            assert_eq!(text(ExportSource::Query { sql: sql.into() }, csv.clone(), None).await.1, 30);
+        }
         let show = if db_type == PostgreSQL { "show search_path" } else { "show tables" };
         assert_eq!(text(ExportSource::Query { sql: show.into() }, csv.clone(), Some(1)).await.1, 1);
         let harmful = ExportRequest {

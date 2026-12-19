@@ -177,7 +177,7 @@ impl Server {
     }
 
     /// With `read_only` a statement that writes after all, such as through a function, fails instead.
-    /// That cannot be forced on a transaction the user has already opened.
+    /// That cannot be forced on a transaction the user has already opened, so opening one has to be confirmed.
     pub async fn run(
         &self,
         database: &str,
@@ -455,17 +455,38 @@ async fn export_query<W: std::io::Write + Send>(
     let columns = match conn.describe(sql).await {
         Some(columns) => columns,
         None => match run_statement(conn, &first_rows(sql, 0), 0).await {
-            Err(error) if is_unfit(&error) => run_statement(conn, sql, 0).await?.columns,
+            Err(error) if is_unfit(&error) => {
+                let mut described = Collector::new(0);
+                stream_first(conn, sql, Some(0), &mut described).await?;
+                described.columns
+            }
             described => described?.columns,
         },
     };
     let mut exporter = start(columns)?;
     let limited = limit.map_or_else(|| sql.to_owned(), |rows| first_rows(sql, rows));
     match conn.stream(&limited, &mut exporter).await {
-        Err(error) if is_unfit(&error) => conn.stream(sql, &mut exporter).await?,
+        Err(error) if is_unfit(&error) => stream_first(conn, sql, limit, &mut exporter).await?,
         streamed => streamed?,
     };
     Ok(exporter)
+}
+
+/// Limits a MySQL query without changing it. One with its own `limit` keeps that.
+async fn stream_first(
+    conn: &mut Connection,
+    sql: &str,
+    limit: Option<u32>,
+    sink: &mut dyn crate::db::RowSink,
+) -> AppResult<u64> {
+    let Some(rows) = limit else { return conn.stream(sql, sink).await };
+    conn.execute(&format!("set sql_select_limit = {rows}")).await?;
+    let streamed = conn.stream(sql, sink).await;
+    // The connection is used again.
+    let restored = conn.execute("set sql_select_limit = default").await;
+    let total = streamed?;
+    restored?;
+    Ok(total)
 }
 
 /// What cannot be a part of another query, such as `show`, is left as it is.
