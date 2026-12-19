@@ -77,6 +77,11 @@
         @apply w-full font-mono text-[13px] text-base-content;
     }
 
+    /* A row of the connection list together with what is open under it: one box that grows. */
+    .connection {
+        @apply rounded-field has-[>[aria-selected=true]]:bg-base-300 group-focus:has-[>[aria-selected=true]]:bg-primary/15;
+    }
+
     .form-rows {
         @apply grid grid-cols-[6rem_minmax(0,1fr)] content-start items-baseline gap-x-4;
     }
