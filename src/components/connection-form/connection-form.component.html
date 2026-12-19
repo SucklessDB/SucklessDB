@@ -1,103 +1,121 @@
 <form
     #root
-    class="grid grid-cols-2 gap-x-12 gap-y-5 pt-2 pr-3 pb-4 pl-12"
+    class="grid grid-cols-2 gap-x-14 gap-y-5 pr-4 pb-4 pl-12"
     autocomplete="off"
     aria-label="Connection"
     [formGroup]="form"
     (ngSubmit)="submit(false)"
 >
-    <div class="form-rows">
-        <span>Type</span>
-        <sdb-segmented
-            label="Type"
-            stretch
-            [options]="databaseTypes"
-            [value]="dbType()"
-            (valueChange)="form.controls.dbType.setValue($event)"
-        />
-
-        <span>Name</span>
-        <text-input formControlName="name" label="Name" hideLabel autofocusInput />
-
-        <span>Server</span>
-        <div class="grid grid-cols-[minmax(0,1fr)_7rem] gap-2.5">
-            <text-input formControlName="host" label="Host" hideLabel placeholder="Host" />
-            <text-input formControlName="port" label="Port" hideLabel type="number" placeholder="Port" />
+    <div>
+        <div class="form-line">
+            <span>Name</span>
+            <text-input formControlName="name" label="Name" hideLabel placeholder="My database" autofocusInput />
         </div>
-
-        <span>Login</span>
-        <div class="grid grid-cols-2 gap-2.5">
-            <text-input formControlName="username" label="User" hideLabel placeholder="User" />
+        <div class="form-line">
+            <span>Server</span>
+            <div class="grid grid-cols-[minmax(0,1fr)_4rem] gap-4">
+                <text-input formControlName="host" label="Host" hideLabel placeholder="Name or address" />
+                <text-input class="[&_input]:text-right" formControlName="port" label="Port" hideLabel type="number" placeholder="Port" />
+            </div>
+        </div>
+        <div class="form-line">
+            <span>User</span>
+            <text-input formControlName="username" label="User" hideLabel placeholder="User name" />
+        </div>
+        <div class="form-line">
+            <span>Password</span>
             <text-input
                 formControlName="password"
                 label="Password"
                 hideLabel
-               
                 type="password"
-                [placeholder]="secretPlaceholder('Password')"
+                [placeholder]="connection() ? 'Unchanged' : 'If it needs one'"
             />
         </div>
-
-        <span>Database</span>
-        <text-input formControlName="databaseName" label="Database" hideLabel placeholder="Empty shows all of them" />
-
+        <div class="form-line">
+            <span>Database</span>
+            <text-input formControlName="databaseName" label="Database" hideLabel placeholder="All of them" />
+        </div>
     </div>
 
-    <div class="form-rows">
+    <div>
+        <div class="form-line">
+            <span>Type</span>
+            <sdb-segmented
+                label="Type"
+                plain
+                [options]="databaseTypes"
+                [value]="dbType()"
+                (valueChange)="form.controls.dbType.setValue($event)"
+            />
+        </div>
         <ng-container formGroupName="tls">
-            <span>Encryption</span>
-            <select-input formControlName="mode" label="Encryption" hideLabel [options]="tlsModes" />
+            <div class="form-line">
+                <span>Encryption</span>
+                <select-input formControlName="mode" label="Encryption" hideLabel [options]="tlsModes" />
+            </div>
             @if (verifiesTls()) {
-                <span>CA certificate</span>
-                <text-input formControlName="caFile" label="CA certificate" hideLabel placeholder="Only if it is not a public one">
-                    <button rightPart type="button" class="btn" (click)="pickFile('ca')">Choose</button>
-                </text-input>
+                <div class="form-line">
+                    <span>CA certificate</span>
+                    <text-input formControlName="caFile" label="CA certificate" hideLabel placeholder="Only if it is not a public one">
+                        <button rightPart type="button" class="btn" (click)="pickFile('ca')">Choose</button>
+                    </text-input>
+                </div>
             }
         </ng-container>
-
-        <span>Production</span>
-        <label class="flex h-[38px] cursor-pointer items-center justify-between gap-4">
-            <span class="truncate text-base-content/40">Confirm every write</span>
-            <input type="checkbox" class="toggle toggle-error" aria-label="Production" formControlName="isProduction" />
+        <label class="form-line cursor-pointer">
+            <span>Production</span>
+            <span class="form-switch">
+                Confirm every write
+                <input type="checkbox" class="toggle toggle-error" aria-label="Production" formControlName="isProduction" />
+            </span>
         </label>
-
-        <span>SSH tunnel</span>
-        <label class="flex h-[38px] cursor-pointer items-center justify-between gap-4">
-            <span class="truncate text-base-content/40">Go through another server</span>
-            <input type="checkbox" class="toggle toggle-primary" aria-label="SSH tunnel" formControlName="useSsh" />
+        <label class="form-line cursor-pointer">
+            <span>SSH tunnel</span>
+            <span class="form-switch">
+                Go through another server
+                <input type="checkbox" class="toggle toggle-primary" aria-label="SSH tunnel" formControlName="useSsh" />
+            </span>
         </label>
-
         @if (useSsh()) {
             <ng-container formGroupName="ssh">
-                <span>SSH server</span>
-                <div class="grid grid-cols-[minmax(0,1fr)_7rem] gap-2.5">
-                    <text-input formControlName="host" label="SSH host" hideLabel placeholder="Host" />
-                    <text-input formControlName="port" label="SSH port" hideLabel type="number" placeholder="Port" />
+                <div class="form-line">
+                    <span>SSH server</span>
+                    <div class="grid grid-cols-[minmax(0,1fr)_4rem] gap-4">
+                        <text-input formControlName="host" label="SSH host" hideLabel placeholder="Name or address" />
+                        <text-input class="[&_input]:text-right" formControlName="port" label="SSH port" hideLabel type="number" placeholder="Port" />
+                    </div>
                 </div>
-                <span>SSH login</span>
-                <div class="grid grid-cols-2 gap-2.5">
-                    <text-input formControlName="username" label="SSH user" hideLabel placeholder="User" />
+                <div class="form-line">
+                    <span>SSH user</span>
+                    <text-input formControlName="username" label="SSH user" hideLabel placeholder="User name" />
+                </div>
+                <div class="form-line">
+                    <span>SSH password</span>
                     <text-input
                         formControlName="password"
                         label="SSH password"
                         hideLabel
-                       
                         type="password"
-                        [placeholder]="secretPlaceholder('Password')"
+                        [placeholder]="connection() ? 'Unchanged' : 'If it needs one'"
                     />
                 </div>
-                <span>Private key</span>
-                <text-input formControlName="keyFile" label="Private key" hideLabel placeholder="Empty uses the SSH agent">
-                    <button rightPart type="button" class="btn" (click)="pickFile('key')">Choose</button>
-                </text-input>
-                <span>Passphrase</span>
-                <text-input
-                    formControlName="passphrase"
-                    label="Key passphrase"
-                    hideLabel
-                    type="password"
-                    [placeholder]="connection() ? 'Passphrase unchanged' : 'If the key has one'"
-                />
+                <div class="form-line">
+                    <span>Private key</span>
+                    <text-input formControlName="keyFile" label="Private key" hideLabel placeholder="Empty uses the SSH agent">
+                        <button rightPart type="button" class="btn" (click)="pickFile('key')">Choose</button>
+                    </text-input>
+                </div>
+                <div class="form-line">
+                    <span>Passphrase</span>
+                    <text-input
+                        formControlName="passphrase"
+                        label="Key passphrase"
+                        hideLabel
+                        type="password"
+                        [placeholder]="connection() ? 'Unchanged' : 'If the key has one'"
+                    />
+                </div>
             </ng-container>
         }
     </div>
@@ -129,7 +147,7 @@
             }
         </div>
         @if (connection()) {
-            <button type="button" class="btn text-error" (click)="deleted.emit()">Delete</button>
+            <button type="button" class="btn btn-ghost text-error" (click)="deleted.emit()">Delete</button>
         }
     </div>
 </form>

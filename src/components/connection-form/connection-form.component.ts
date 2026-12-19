@@ -125,11 +125,6 @@ export class ConnectionFormComponent implements OnInit {
         });
     }
 
-    /** A stored secret is never shown, so this tells that leaving the field empty keeps it. */
-    protected secretPlaceholder(name: string): string {
-        return this.connection() ? `${name} unchanged` : name;
-    }
-
     protected submit(connect: boolean) {
         if (this.isComplete()) this.saved.emit({ ...this.read(), connect });
     }

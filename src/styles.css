@@ -43,6 +43,7 @@
 &);
 
 @theme {
+    --color-box: #1b1c1d;
     --font-sans: "Plus Jakarta Sans Variable", system-ui, sans-serif;
     --font-mono: "Geist Mono Variable", ui-monospace, Menlo, monospace;
 }
@@ -96,15 +97,7 @@
 
     /* A row of the connection list together with what is open under it: one box that grows. */
     .connection {
-        @apply rounded-field has-[>[aria-selected=true]]:bg-base-300 group-focus:has-[>[aria-selected=true]]:bg-primary/15;
-    }
-
-    .form-rows {
-        @apply grid grid-cols-[7rem_minmax(0,1fr)] content-start gap-x-4 gap-y-2.5;
-    }
-
-    .form-rows > span {
-        @apply leading-[38px] text-base-content/60;
+        @apply rounded-field has-[>[aria-selected=true]]:bg-box group-focus:has-[>[aria-selected=true]]:bg-primary/15;
     }
 
     .new-column {
@@ -131,34 +124,145 @@
     font-weight: 400;
 }
 
-/* Larger text and fields without outlines, where a form is the main thing on screen. */
+/*
+ * The list of connections and the form inside of it. Solid greys instead of see-through ones, and
+ * without the smoothing of macOS that makes light text on dark look bold and blurred.
+ */
 .roomy {
+    --ink: #f2f3f3;
+    --label: #a0a4a5;
+    --hint: #74787a;
     font-size: 14px;
-
-    .fieldset {
-        padding: 0;
-    }
-
-    .fieldset-label {
-        font-size: 13px;
-    }
-
-    :is(.input, .select, .btn) {
-        height: 38px;
-        font-size: 14px;
-    }
+    -webkit-font-smoothing: antialiased;
 
     .btn {
+        height: 38px;
+        border-radius: 10px;
+        font-size: 14px;
         font-weight: 600;
     }
 
+    .btn:not(.btn-primary, .btn-error, .btn-ghost) {
+        border-color: transparent;
+        background: rgb(255 255 255 / 0.08);
+    }
+
+    .btn:not(.btn-primary, .btn-error, .btn-ghost):hover {
+        background: rgb(255 255 255 / 0.14);
+    }
+}
+
+/* One row of a form: its name, the value as plain text and a line below. */
+.form-line {
+    display: grid;
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    gap: 1rem;
+    border-bottom: 1px solid rgb(255 255 255 / 0.09);
+    color: var(--ink);
+    font-size: 15px;
+    line-height: 45px;
+
+    > span:first-child {
+        color: var(--label);
+        white-space: nowrap;
+    }
+
+    &:has(:is(input:not([type="checkbox"], [type="radio"]), select):focus) {
+        border-color: var(--color-primary);
+        box-shadow: 0 1px var(--color-primary);
+
+        > span:first-child {
+            color: var(--color-primary);
+        }
+    }
+
+    &:has(.input-error, .select-error) {
+        border-color: var(--color-error);
+    }
+
+    .fieldset {
+        padding: 0;
+        gap: 0;
+        font-size: 15px;
+    }
+
+    .fieldset-label {
+        padding-bottom: 10px;
+        font-size: 13px;
+        line-height: 1.2;
+    }
+
     :is(.input, .select) {
+        height: 45px;
+        padding-inline: 0;
+        border: 0;
+        border-radius: 0;
+        background-color: transparent;
+        box-shadow: none;
+        outline: none !important;
+        font-size: 15px;
+        font-weight: 500;
+        line-height: 1.5;
+    }
+
+    .select {
+        padding-right: 1.5rem;
+        background-position:
+            right 4px center,
+            right 0 center;
+    }
+
+    /* Invisible, but it would still cover the last digit. */
+    ::-webkit-inner-spin-button {
+        display: none;
+    }
+
+    ::placeholder {
+        color: var(--hint);
+        font-weight: 400;
+        opacity: 1;
+    }
+
+    [role="radiogroup"] {
         font-weight: 500;
     }
 
-    :is(.input, .select):not(.input-error, .select-error) {
-        border-color: transparent;
+    .btn {
+        align-self: center;
+        height: 30px;
+        border-radius: 8px;
+        padding-inline: 0.75rem;
+        font-size: 13px;
     }
+
+    .toggle {
+        border-color: transparent;
+        background-color: rgb(255 255 255 / 0.16);
+        box-shadow: none;
+        color: #fff;
+        border-radius: 99px;
+    }
+
+    .toggle::before {
+        border-radius: 99px;
+    }
+
+    .toggle:checked {
+        background-color: var(--color-primary);
+        color: var(--color-primary-content);
+    }
+
+    .toggle-error:checked {
+        background-color: var(--color-error);
+    }
+}
+
+.form-switch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    color: var(--hint);
 }
 
 ::-webkit-inner-spin-button {
