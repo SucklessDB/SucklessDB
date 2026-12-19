@@ -1,4 +1,4 @@
-import { changesStructure, summary, writes } from './sql';
+import { changesStructure, mayHideWrite, summary, writes } from './sql';
 
 describe('writes', () => {
     const reading = [
@@ -23,6 +23,12 @@ describe('writes', () => {
     ];
     for (const sql of reading) it(`lets through: ${sql}`, () => expect(writes(sql)).toBeFalse());
     for (const sql of writing) it(`asks about: ${sql}`, () => expect(writes(sql)).toBeTrue());
+});
+
+it('tells what can call a function that writes', () => {
+    expect(mayHideWrite("select setval('ids', 1)")).toBeTrue();
+    // These would be refused or would start a transaction that cannot write.
+    for (const sql of ['begin', 'set x = 1', 'show tables', 'delete from a']) expect(mayHideWrite(sql)).toBeFalse();
 });
 
 it('notices statements after which the sidebar is out of date', () => {

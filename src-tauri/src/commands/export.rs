@@ -9,11 +9,18 @@ use crate::{
     shared_types::export::ExportRequest,
 };
 
+/// More would not fit into the memory, and no other program would take it.
+const MAX_TEXT_ROWS: u32 = 100_000;
+
 /// For the preview and the clipboard.
 #[specta]
 #[command]
-pub async fn export_text(state: State<'_, AppState>, at: DatabaseRef, request: ExportRequest) -> AppResult<String> {
-    let (bytes, _) = state.server(&at).await?.export(&at.database, request, Vec::new()).await?;
+pub async fn export_text(state: State<'_, AppState>, at: DatabaseRef, mut request: ExportRequest) -> AppResult<String> {
+    request.limit = Some(request.limit.map_or(MAX_TEXT_ROWS + 1, |limit| limit.min(MAX_TEXT_ROWS)));
+    let (bytes, written) = state.server(&at).await?.export(&at.database, request, Vec::new()).await?;
+    if written > MAX_TEXT_ROWS as usize {
+        return Err(AppError::invalid("Only 100,000 rows can be copied at once. Save them to a file instead."));
+    }
     String::from_utf8(bytes).map_err(|_| AppError::invalid("The rows are not text"))
 }
 

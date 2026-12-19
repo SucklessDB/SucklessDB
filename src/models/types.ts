@@ -1,4 +1,4 @@
-import type { DatabaseType } from '@tauri-bindings';
+import type { DatabaseType, OnDelete } from '@tauri-bindings';
 
 /** Offered while typing. Any other type the database knows works too. */
 export const COLUMN_TYPES: Record<DatabaseType, readonly string[]> = {
@@ -32,4 +32,4 @@ export const COLUMN_TYPES: Record<DatabaseType, readonly string[]> = {
     ],
 };
 
-export const ON_DELETE = ['no action', 'restrict', 'cascade', 'set null'] as const;
+export const ON_DELETE = ['no action', 'restrict', 'cascade', 'set null'] as const satisfies OnDelete[];

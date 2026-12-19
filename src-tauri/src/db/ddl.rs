@@ -3,13 +3,11 @@
 use crate::{
     error::{AppError, AppResult},
     shared_types::{
-        catalog::{Catalog, Column, ObjectName, ObjectRef, Relation, RoutineKind},
-        change::{ColumnSpec, ForeignKeySpec, SchemaChange},
+        catalog::{Catalog, Column, ForeignKey, ObjectName, ObjectRef, Relation, RoutineKind},
+        change::{ColumnSpec, SchemaChange},
         connection::DatabaseType::{self, MySQL, PostgreSQL},
     },
 };
-
-const ON_DELETE: [&str; 5] = ["no action", "restrict", "cascade", "set null", "set default"];
 
 pub fn statements(change: &SchemaChange, catalog: &Catalog, dialect: DatabaseType) -> AppResult<Vec<String>> {
     let alter = |table: &ObjectName| format!("alter table {}", dialect.object(table));
@@ -24,7 +22,7 @@ pub fn statements(change: &SchemaChange, catalog: &Catalog, dialect: DatabaseTyp
                 lines.push(format!("primary key ({})", dialect.quote_list(primary_key)));
             }
             for key in foreign_keys {
-                lines.push(foreign_key_sql(key, dialect)?);
+                lines.push(checked(key, dialect)?);
             }
             named(&name.name, "The table")?;
             one(table_sql(name, &lines, dialect))
@@ -54,9 +52,7 @@ pub fn statements(change: &SchemaChange, catalog: &Catalog, dialect: DatabaseTyp
             one(index_sql(table, name, &dialect.quote_list(columns), *unique, dialect))
         }
         SchemaChange::DropIndex { table, name } => one(drop_index(catalog.relation(table)?, name, dialect)),
-        SchemaChange::AddForeignKey { table, key } => {
-            one(format!("{} add {}", alter(table), foreign_key_sql(key, dialect)?))
-        }
+        SchemaChange::AddForeignKey { table, key } => one(format!("{} add {}", alter(table), checked(key, dialect)?)),
         SchemaChange::DropForeignKey { table, name } => {
             let what = if dialect == MySQL { "foreign key" } else { "constraint" };
             one(format!("{} drop {what} {}", alter(table), dialect.quote(name)))
@@ -93,16 +89,7 @@ pub fn create_table(relation: &Relation, dialect: DatabaseType) -> String {
     if let Some(primary) = relation.indexes.iter().find(|i| i.primary) {
         lines.push(format!("primary key ({})", dialect.quote_list(&primary.columns)));
     }
-    for key in &relation.foreign_keys {
-        lines.push(format!(
-            "constraint {} foreign key ({}) references {} ({}) on delete {}",
-            dialect.quote(&key.name),
-            dialect.quote_list(&key.columns),
-            dialect.object(&key.target),
-            dialect.quote_list(&key.target_columns),
-            key.on_delete
-        ));
-    }
+    lines.extend(relation.foreign_keys.iter().map(|key| foreign_key_sql(key, dialect)));
     let mut sql = table_sql(&relation.name, &lines, dialect) + ";";
     for index in relation.indexes.iter().filter(|i| !i.primary) {
         let is_column = |part: &String| relation.column(part).is_some();
@@ -169,21 +156,22 @@ fn alter_column(alter: &str, old: &Column, new: &ColumnSpec, dialect: DatabaseTy
     Ok(sql)
 }
 
-fn foreign_key_sql(key: &ForeignKeySpec, dialect: DatabaseType) -> AppResult<String> {
+fn checked(key: &ForeignKey, dialect: DatabaseType) -> AppResult<String> {
     if key.columns.is_empty() || key.columns.len() != key.target_columns.len() {
         return Err(AppError::invalid("Choose the columns this key connects"));
     }
-    if !ON_DELETE.contains(&key.on_delete.as_str()) {
-        return Err(AppError::invalid(format!("Unknown action \"{}\"", key.on_delete)));
-    }
+    Ok(foreign_key_sql(key, dialect))
+}
+
+fn foreign_key_sql(key: &ForeignKey, dialect: DatabaseType) -> String {
     let name = if key.name.is_empty() { String::new() } else { format!("constraint {} ", dialect.quote(&key.name)) };
-    Ok(format!(
+    format!(
         "{name}foreign key ({}) references {} ({}) on delete {}",
         dialect.quote_list(&key.columns),
         dialect.object(&key.target),
         dialect.quote_list(&key.target_columns),
-        key.on_delete
-    ))
+        key.on_delete.sql()
+    )
 }
 
 fn drop_index(relation: &Relation, name: &str, dialect: DatabaseType) -> String {

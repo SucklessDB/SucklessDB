@@ -8,7 +8,8 @@ use std::{
 
 use russh::{
     client::{self, AuthResult, Handle},
-    keys::{self, agent::client::AgentClient, known_hosts, HashAlg, PrivateKeyWithHashAlg, PublicKey},
+    keys::{self, agent::client::AgentClient, known_hosts, Algorithm, HashAlg, PrivateKeyWithHashAlg, PublicKey},
+    Preferred,
 };
 use tokio::{io::copy_bidirectional, net::TcpListener, task::JoinHandle, time::timeout};
 
@@ -34,7 +35,7 @@ impl Drop for Tunnel {
 
 impl Tunnel {
     pub fn is_closed(&self) -> bool {
-        self.session.is_closed()
+        self.session.is_closed() || self.forwarding.is_finished()
     }
 
     /// `trusted` is the fingerprint the user confirmed for a host we do not know yet.
@@ -46,6 +47,8 @@ impl Tunnel {
         target: (String, u16),
     ) -> AppResult<Self> {
         let refusal = Arc::new(Mutex::new(None));
+        let known = known_hosts::known_host_keys_path(&ssh.host, ssh.port, &known_hosts).unwrap_or_default();
+        let preferred = Preferred { key: known_first(&known).into(), ..Preferred::DEFAULT };
         let check = HostCheck {
             host: ssh.host.clone(),
             port: ssh.port,
@@ -53,7 +56,8 @@ impl Tunnel {
             trusted: trusted.map(str::to_owned),
             refusal: refusal.clone(),
         };
-        let config = client::Config { keepalive_interval: Some(Duration::from_secs(30)), ..Default::default() };
+        let config =
+            client::Config { preferred, keepalive_interval: Some(Duration::from_secs(30)), ..Default::default() };
         let connecting = client::connect(Arc::new(config), (ssh.host.as_str(), ssh.port), check);
         let mut session = timeout(CONNECT_TIMEOUT, connecting)
             .await
@@ -70,6 +74,18 @@ impl Tunnel {
         let forwarding = tokio::spawn(forward(listener, session.clone(), target));
         Ok(Self { local_port, session, forwarding })
     }
+}
+
+/// A server has keys of several types. Asking for a remembered one is the only way to compare it.
+fn known_first(known: &[(usize, PublicKey)]) -> Vec<Algorithm> {
+    let is_known = |algorithm: &Algorithm| {
+        known
+            .iter()
+            .any(|(_, key)| key.algorithm() == *algorithm || key.algorithm().is_rsa() && algorithm.clone().is_rsa())
+    };
+    let mut all = Preferred::DEFAULT.key.to_vec();
+    all.sort_by_key(|algorithm| !is_known(algorithm));
+    all
 }
 
 async fn forward(listener: TcpListener, session: Arc<Handle<HostCheck>>, (host, port): (String, u16)) {
@@ -160,6 +176,15 @@ struct HostCheck {
 }
 
 impl HostCheck {
+    fn changed(&self, line: usize) -> bool {
+        self.refuse(AppError::connection(format!(
+            "SSH: the key of {} changed. Someone may be intercepting the connection. If you know the server \
+             was replaced, remove line {line} from {}.",
+            self.host,
+            self.known_hosts.display()
+        )))
+    }
+
     fn refuse(&self, error: AppError) -> bool {
         if let Ok(mut refusal) = self.refusal.lock() {
             *refusal = Some(error);
@@ -173,14 +198,13 @@ impl client::Handler for HostCheck {
 
     async fn check_server_key(&mut self, key: &PublicKey) -> Result<bool, Self::Error> {
         let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
+        let known = known_hosts::known_host_keys_path(&self.host, self.port, &self.known_hosts);
+        let remembered = known.ok().and_then(|keys| keys.first().map(|(line, _)| *line));
         Ok(match known_hosts::check_known_hosts_path(&self.host, self.port, key, &self.known_hosts) {
             Ok(true) => true,
-            Err(keys::Error::KeyChanged { line }) => self.refuse(AppError::connection(format!(
-                "SSH: the key of {} changed. Someone may be intercepting the connection. If you know the server \
-                 was replaced, remove line {line} from {}.",
-                self.host,
-                self.known_hosts.display()
-            ))),
+            Err(keys::Error::KeyChanged { line }) => self.changed(line),
+            // It was asked for a type we know, so a key of another one is not the same server either.
+            Ok(false) if remembered.is_some() => self.changed(remembered.unwrap_or_default()),
             // Also when the file does not exist yet.
             Ok(false) | Err(_) if self.trusted.as_deref() == Some(&fingerprint) => {
                 if let Err(error) = known_hosts::learn_known_hosts_path(&self.host, self.port, key, &self.known_hosts) {
@@ -192,5 +216,19 @@ impl client::Handler for HostCheck {
                 self.refuse(AppError::UnknownHost { host: self.host.clone(), port: self.port, fingerprint })
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn asks_for_the_key_type_it_remembers() {
+        let key = "AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBPenlvL3YgJbXSkM0oT+oRotrAbCCqGuV6jeKNXl/OO\
+                   /hRtKU+Qtjp+JPASrw8Kx7jiqgQZXaBmRpj+5vQqlzBQ=";
+        let known = keys::parse_public_key_base64(key).unwrap();
+        assert_eq!(known_first(&[(1, known.clone())])[0], known.algorithm());
+        assert_eq!(known_first(&[]), Preferred::DEFAULT.key.to_vec());
     }
 }

@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, computed, ElementRef, effect, inject, input, signal } from '@angular/core';
+import {
+    ChangeDetectionStrategy,
+    Component,
+    computed,
+    ElementRef,
+    inject,
+    input,
+    linkedSignal,
+    signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { commands, type SchemaChange } from '@tauri-bindings';
 import { ConfirmSqlComponent } from '@/components/confirm-sql/confirm-sql.component';
@@ -7,6 +16,7 @@ import type { NewTableTab } from '@/models/object-tabs';
 import { COLUMN_TYPES } from '@/models/types';
 import { call, messageOf } from '@/services/backend';
 import { FocusService } from '@/services/focus.service';
+import { previewed } from '@/services/previewed';
 import { AutofocusDirective } from '@/ui-utils/autofocus/autofocus.directive';
 import { ToastService } from '@/ui-utils/toast/toast.service';
 
@@ -20,8 +30,6 @@ interface DraftColumn {
     /** Key of the table it points to, or empty. */
     target: string;
 }
-
-const PREVIEW_DELAY = 150;
 
 /** A table put together column by column. Enter moves on and adds another line at the end. */
 @Component({
@@ -43,9 +51,7 @@ export class NewTableViewComponent {
         { ...this.emptyColumn(), name: 'id', typeName: 'bigint', nullable: false, primary: true },
         this.emptyColumn(),
     ]);
-    protected readonly statements = signal<string[] | undefined>([]);
     protected readonly busy = signal(false);
-    protected readonly error = signal<string | undefined>(undefined);
 
     protected readonly database = computed(() => this.tab().database);
     protected readonly types = computed(() => COLUMN_TYPES[this.database().dialect]);
@@ -99,22 +105,23 @@ export class NewTableViewComponent {
                         columns: [column],
                         target: target.name,
                         targetColumns: [target.column],
-                        onDelete: 'no action',
+                        onDelete: 'no action' as const,
                     },
                 ];
             }),
         };
     });
 
+    protected readonly preview = previewed(this.change, change =>
+        call(commands.previewSchemaChange(this.database().ref, change)),
+    );
+    protected readonly error = linkedSignal<SchemaChange | undefined, string | undefined>({
+        source: this.change,
+        computation: () => undefined,
+    });
+
     constructor() {
         this.focus.focus('main');
-        effect(onCleanup => {
-            const change = this.change();
-            this.error.set(undefined);
-            if (!change) return this.statements.set([]);
-            const timer = setTimeout(() => this.preview(change), PREVIEW_DELAY);
-            onCleanup(() => clearTimeout(timer));
-        });
     }
 
     protected update(id: number, change: Partial<DraftColumn>) {
@@ -146,7 +153,7 @@ export class NewTableViewComponent {
     }
 
     protected async create() {
-        const change = this.change();
+        const change = this.preview.ready();
         if (change?.kind !== 'createTable' || this.busy()) return;
         this.busy.set(true);
         this.error.set(undefined);
@@ -160,17 +167,6 @@ export class NewTableViewComponent {
             this.error.set(messageOf(error));
         } finally {
             this.busy.set(false);
-        }
-    }
-
-    private async preview(change: SchemaChange) {
-        try {
-            const statements = await call(commands.previewSchemaChange(this.database().ref, change));
-            if (change === this.change()) this.statements.set(statements);
-        } catch (error) {
-            if (change !== this.change()) return;
-            this.statements.set([]);
-            this.error.set(messageOf(error));
         }
     }
 

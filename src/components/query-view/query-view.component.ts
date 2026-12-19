@@ -61,8 +61,10 @@ export class QueryViewComponent {
         const explanation = this.tab().explanation();
         const run = this.tab().run();
         const position = explanation ? explanation.error?.position : run?.error()?.position;
-        const offset = explanation ? explanation.statement.offset : run?.offset;
-        return offset !== undefined && position !== undefined ? offset + position : undefined;
+        const { sql, offset } = explanation?.statement ?? run ?? {};
+        if (sql === undefined || offset === undefined || position === undefined) return;
+        // Once the statement is rewritten, the place means nothing.
+        return this.tab().sql().startsWith(sql, offset) ? offset + position : undefined;
     });
 
     protected readonly explainHint = computed(() => {
@@ -113,14 +115,14 @@ export class QueryViewComponent {
     protected async run(statements: Statement[]) {
         const { database } = this.tab();
         if (database.confirmName() && statements.some(s => writes(s.sql))) this.asking.set(statements);
-        else await this.execute(statements);
+        else await this.execute(statements, false);
     }
 
     protected async confirm() {
         const statements = this.asking();
         this.asking.set(undefined);
         this.focus.focus('editor');
-        if (statements) await this.execute(statements);
+        if (statements) await this.execute(statements, true);
     }
 
     protected decline() {
@@ -161,8 +163,9 @@ export class QueryViewComponent {
             : '';
     }
 
-    private async execute(statements: Statement[]) {
-        await this.tab().execute(statements);
+    private async execute(statements: Statement[], confirmed: boolean) {
+        const unconfirmed = await this.tab().execute(statements, confirmed);
+        if (unconfirmed.length) this.asking.set([...unconfirmed]);
     }
 
     private ownCommands(): Command[] {

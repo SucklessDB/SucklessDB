@@ -52,6 +52,10 @@ impl Relation {
     pub fn column(&self, name: &str) -> Option<&Column> {
         self.columns.iter().find(|c| c.name == name)
     }
+
+    pub fn kind_of(&self, name: &str) -> ValueKind {
+        self.column(name).map_or(ValueKind::Text, |c| c.kind)
+    }
 }
 
 /// How a value behaves in the grid: alignment, editing and filtering.
@@ -76,6 +80,12 @@ pub struct Column {
     pub default: Option<String>,
     /// Filled in by the server: identity, auto increment or generated.
     pub generated: bool,
+    /// Worked out from other columns, so it can never be written.
+    #[serde(skip)]
+    pub computed: bool,
+    /// An identity that only accepts a value when told to.
+    #[serde(skip)]
+    pub identity_always: bool,
     /// Allowed values of an enum type.
     pub options: Vec<String>,
     /// SQL that has to be repeated when the column is written out again, such as
@@ -94,14 +104,47 @@ pub struct Index {
     pub primary: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Type)]
+/// What happens to a row when the one it points to is deleted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub enum OnDelete {
+    #[serde(rename = "no action")]
+    NoAction,
+    #[serde(rename = "restrict")]
+    Restrict,
+    #[serde(rename = "cascade")]
+    Cascade,
+    #[serde(rename = "set null")]
+    SetNull,
+    #[serde(rename = "set default")]
+    SetDefault,
+}
+
+impl OnDelete {
+    pub fn sql(self) -> &'static str {
+        match self {
+            Self::NoAction => "no action",
+            Self::Restrict => "restrict",
+            Self::Cascade => "cascade",
+            Self::SetNull => "set null",
+            Self::SetDefault => "set default",
+        }
+    }
+
+    /// As the server spells it. Doing nothing is the default everywhere.
+    pub fn read(text: &str) -> Self {
+        let all = [Self::Restrict, Self::Cascade, Self::SetNull, Self::SetDefault];
+        all.into_iter().find(|a| a.sql().eq_ignore_ascii_case(text)).unwrap_or(Self::NoAction)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ForeignKey {
     pub name: String,
     pub columns: Vec<String>,
     pub target: ObjectName,
     pub target_columns: Vec<String>,
-    pub on_delete: String,
+    pub on_delete: OnDelete,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]

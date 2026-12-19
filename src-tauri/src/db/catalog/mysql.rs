@@ -1,4 +1,4 @@
-use super::{by_object, flag, foreign_key, list, row_key, text};
+use super::{by_object, flag, foreign_key, index, row_key, text};
 use crate::{
     db::Connection,
     error::{AppError, AppResult},
@@ -119,9 +119,9 @@ fn column(row: &mut Row) -> AppResult<Column> {
         }
         "date" | "datetime" | "timestamp" | "time" => ValueKind::Temporal,
         "json" => ValueKind::Json,
-        "binary" | "varbinary" | "tinyblob" | "blob" | "mediumblob" | "longblob" | "bit" | "geometry" => {
-            ValueKind::Binary
-        }
+        "binary" | "varbinary" | "tinyblob" | "blob" | "mediumblob" | "longblob" | "bit" => ValueKind::Binary,
+        "geometry" | "point" | "linestring" | "polygon" | "multipoint" | "multilinestring" | "multipolygon"
+        | "geomcollection" | "geometrycollection" => ValueKind::Binary,
         _ => ValueKind::Text,
     };
 
@@ -144,6 +144,8 @@ fn column(row: &mut Row) -> AppResult<Column> {
     }
 
     Ok(Column {
+        computed: !expression.is_empty(),
+        identity_always: false,
         name: text(row, 2),
         kind,
         nullable: flag(row, 5),
@@ -170,10 +172,6 @@ fn default_expression(raw: String, kind: ValueKind, is_expression: bool) -> Stri
 fn enum_options(type_name: &str) -> Vec<String> {
     let Some(inner) = type_name.strip_prefix("enum('").and_then(|t| t.strip_suffix("')")) else { return Vec::new() };
     inner.split("','").map(|label| label.replace("''", "'")).collect()
-}
-
-fn index(row: &mut Row) -> AppResult<Index> {
-    Ok(Index { columns: list(row, 3)?, unique: flag(row, 4), primary: flag(row, 5), name: text(row, 2) })
 }
 
 fn routine(mut row: Row) -> Routine {

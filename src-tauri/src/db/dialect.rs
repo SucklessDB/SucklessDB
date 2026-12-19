@@ -1,6 +1,10 @@
 //! How each server spells names and values.
 
-use crate::shared_types::{catalog::ObjectName, connection::DatabaseType, rows::Cell};
+use crate::shared_types::{
+    catalog::{ObjectName, ValueKind},
+    connection::DatabaseType,
+    rows::Cell,
+};
 
 impl DatabaseType {
     pub fn quote(self, name: &str) -> String {
@@ -33,6 +37,16 @@ impl DatabaseType {
 
     pub fn cell(self, value: &Cell) -> String {
         value.as_deref().map_or_else(|| "null".to_owned(), |v| self.literal(v))
+    }
+
+    /// Like `cell`, for a column of this kind. MySQL's bytes are shown as `0x…`, which in quotes would be text.
+    pub fn value(self, value: &Cell, kind: ValueKind) -> String {
+        let hex = value.as_deref().and_then(|v| v.strip_prefix("0x"));
+        match hex.filter(|_| self == Self::MySQL && kind == ValueKind::Binary) {
+            Some("") => "''".to_owned(),
+            Some(hex) if hex.bytes().all(|b| b.is_ascii_hexdigit()) => format!("0x{hex}"),
+            _ => self.cell(value),
+        }
     }
 
     /// A column as the text the grid shows.
@@ -80,6 +94,16 @@ mod tests {
         assert_eq!(PostgreSQL.literal(r"\' or 1=1"), r"'\'' or 1=1'");
         assert_eq!(MySQL.literal("O'Neil"), "'O''Neil'");
         assert_eq!(MySQL.literal(r"\'"), "convert(0x5c27 using utf8mb4)");
+    }
+
+    #[test]
+    fn bytes_stay_bytes() {
+        let value = |text: &str, kind| MySQL.value(&Some(text.into()), kind);
+        assert_eq!(value("0x00ff", ValueKind::Binary), "0x00ff");
+        assert_eq!(value("0x", ValueKind::Binary), "''");
+        assert_eq!(value("0x00ff", ValueKind::Text), "'0x00ff'");
+        assert_eq!(value("0x00 or 1=1", ValueKind::Binary), "'0x00 or 1=1'");
+        assert_eq!(PostgreSQL.value(&Some(r"\x00".into()), ValueKind::Binary), r"'\x00'");
     }
 
     #[test]

@@ -32,6 +32,8 @@ use crate::{
 /// After this long without use a connection is checked first: laptops sleep, firewalls drop it.
 const IDLE_CHECK: Duration = Duration::from_secs(30);
 const PING_TIMEOUT: Duration = Duration::from_secs(3);
+/// Nobody needs every database they looked at to stay connected, and servers only allow so many.
+const IDLE_CLOSE: Duration = Duration::from_secs(300);
 /// Counting a huge table is not worth waiting for; the estimate is shown instead.
 const COUNT_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -42,8 +44,8 @@ enum Lane {
     Count,
     /// Belongs to the SQL editor, so `set`, temporary tables and open transactions behave as expected.
     Query,
-    /// Its own transactions must not end one that is open in the SQL editor.
-    Plan,
+    /// Plans and exports. Their own transactions must not end one that is open in the SQL editor.
+    Aside,
 }
 
 #[derive(Default)]
@@ -138,8 +140,7 @@ impl Server {
         let catalog = self.catalog(database).await?;
         let relation = catalog.relation(&selection.relation)?;
         // One more than asked for tells whether there is another page.
-        let sql = browse::select(relation, selection, self.dialect())?;
-        let sql = format!("{sql} limit {} offset {offset}", limit + 1);
+        let sql = browse::select(relation, selection, self.dialect(), Some((limit + 1, offset)))?;
         let mut conn = self.lease(database, Lane::Browse).await?;
         let started = Instant::now();
         let mut rows = conn.fetch(&sql).await?;
@@ -169,17 +170,30 @@ impl Server {
         catalog::definition(&mut *self.lease(database, Lane::Browse).await?, &catalog, object).await
     }
 
-    pub async fn run(&self, database: &str, run_id: &str, sql: &str, limit: u32) -> AppResult<QueryResult> {
+    /// With `read_only` a statement that writes after all, such as through a function, fails instead.
+    /// That cannot be forced on a transaction the user has already opened.
+    pub async fn run(
+        &self,
+        database: &str,
+        run_id: &str,
+        sql: &str,
+        limit: u32,
+        read_only: bool,
+    ) -> AppResult<QueryResult> {
         let mut conn = self.lease(database, Lane::Query).await?;
         self.started(run_id, &conn).await;
-        let result = run_statement(&mut conn, sql, limit).await;
+        let result = if read_only {
+            run_read_only(&mut conn, sql, limit).await
+        } else {
+            run_statement(&mut conn, sql, limit).await
+        };
         self.ended(run_id).await;
         result
     }
 
     pub async fn explain(&self, database: &str, run_id: &str, sql: &str, measure: bool) -> AppResult<QueryPlan> {
         let catalog = self.catalog(database).await?;
-        let mut conn = self.lease(database, Lane::Plan).await?;
+        let mut conn = self.lease(database, Lane::Aside).await?;
         self.started(run_id, &conn).await;
         let plan = plan::explain(&mut conn, &catalog, sql, measure).await;
         // MySQL answers with what it measured until then, as if that were everything.
@@ -257,28 +271,19 @@ impl Server {
             ExportSource::Table { selection } => {
                 let catalog = self.catalog(database).await?;
                 let relation = catalog.relation(&selection.relation)?;
-                let mut sql = browse::select(relation, &selection, self.dialect())?;
-                if let Some(limit) = limit {
-                    sql += &format!(" limit {limit}");
-                }
+                let sql = browse::select(relation, &selection, self.dialect(), limit.map(|rows| (rows, 0)))?;
                 let mut exporter = start(browse::columns(relation), Some(relation))?;
-                self.lease(database, Lane::Query).await?.stream(&sql, &mut exporter).await?;
+                self.lease(database, Lane::Aside).await?.stream(&sql, &mut exporter).await?;
                 exporter.finish()
             }
             ExportSource::Query { sql } => {
-                let mut conn = self.lease(database, Lane::Query).await?;
+                let mut conn = self.lease(database, Lane::Aside).await?;
                 let sql = sql.trim().trim_end_matches(';');
-                let columns = match conn.describe(sql).await {
-                    Some(columns) => columns,
-                    None => run_statement(&mut conn, &format!("select * from ({sql}) q limit 0"), 0).await?.columns,
-                };
-                let mut exporter = start(columns, None)?;
                 // Running it again must not change anything.
                 conn.execute("start transaction read only").await?;
-                let exported = conn.stream(sql, &mut exporter).await;
+                let exported = export_query(&mut conn, sql, limit, |columns| start(columns, None)).await;
                 conn.execute("rollback").await?;
-                exported?;
-                exporter.finish()
+                exported?.finish()
             }
             ExportSource::Rows { columns, rows } => {
                 let mut exporter = start(columns, None)?;
@@ -293,6 +298,7 @@ impl Server {
     }
 
     async fn lease(&self, database: &str, lane: Lane) -> AppResult<Leased> {
+        self.close_idle().await;
         let slot = self.slots.lock().await.entry((database.to_owned(), lane)).or_default().clone();
         let mut slot = slot.lock_owned().await;
         if !is_alive(&mut slot).await {
@@ -304,6 +310,17 @@ impl Server {
             slot.conn = Some(Connection::open(&endpoint, database).await?);
         }
         Ok(Leased(slot))
+    }
+
+    /// The SQL editor's connections stay, as they can hold an open transaction or temporary tables.
+    async fn close_idle(&self) {
+        for ((_, lane), slot) in self.slots.lock().await.iter() {
+            if let Some(mut slot) = slot.try_lock().ok().filter(|_| *lane != Lane::Query) {
+                if slot.last_used.is_some_and(|at| at.elapsed() > IDLE_CLOSE) {
+                    slot.conn = None;
+                }
+            }
+        }
     }
 
     /// Opens the tunnel, or opens it again after it broke.
@@ -352,6 +369,81 @@ async fn run_statement(conn: &mut Connection, sql: &str, limit: u32) -> AppResul
     let mut rows = kept.rows;
     spell_booleans(&columns, &mut rows);
     Ok(QueryResult { columns, rows, total, elapsed_ms: millis(started) })
+}
+
+/// Puts the session back as it was, as later statements may be confirmed ones.
+async fn run_read_only(conn: &mut Connection, sql: &str, limit: u32) -> AppResult<QueryResult> {
+    let (ask, on, off) = match conn.dialect() {
+        DatabaseType::PostgreSQL => (
+            "select current_setting('default_transaction_read_only')",
+            "set default_transaction_read_only = on",
+            "set default_transaction_read_only = off",
+        ),
+        DatabaseType::MySQL => (
+            // The name depends on the version.
+            "show session variables where variable_name in ('transaction_read_only', 'tx_read_only')",
+            "set session transaction read only",
+            "set session transaction read write",
+        ),
+    };
+    let current = conn.fetch(ask).await?.into_iter().next().and_then(|row| row.into_iter().last()).flatten();
+    if current.is_some_and(|value| value.eq_ignore_ascii_case("on")) {
+        return run_statement(conn, sql, limit).await;
+    }
+    conn.execute(on).await?;
+    let result = run_statement(conn, sql, limit).await;
+    // A late cancel can hit this instead of the statement, so it gets another chance.
+    // A failed transaction refuses it too, but ending that one brings the old value back.
+    if conn.execute(off).await.is_err() {
+        let restored = conn.execute(off).await;
+        if result.is_ok() {
+            restored?;
+        }
+    }
+    result
+}
+
+async fn export_query<W: std::io::Write + Send>(
+    conn: &mut Connection,
+    sql: &str,
+    limit: Option<u32>,
+    start: impl FnOnce(Vec<ResultColumn>) -> AppResult<Exporter<W>>,
+) -> AppResult<Exporter<W>> {
+    // MySQL allows two columns of the same name, but not in a query inside of another one.
+    let is_unfit = |error: &AppError| matches!(error, AppError::Query { message, .. } if message.contains("Duplicate column name"));
+    let columns = match conn.describe(sql).await {
+        Some(columns) => columns,
+        None => match run_statement(conn, &first_rows(sql, 0), 0).await {
+            Err(error) if is_unfit(&error) => run_statement(conn, sql, 0).await?.columns,
+            described => described?.columns,
+        },
+    };
+    let mut exporter = start(columns)?;
+    let limited = limit.map_or_else(|| sql.to_owned(), |rows| first_rows(sql, rows));
+    match conn.stream(&limited, &mut exporter).await {
+        Err(error) if is_unfit(&error) => conn.stream(sql, &mut exporter).await?,
+        streamed => streamed?,
+    };
+    Ok(exporter)
+}
+
+/// What cannot be a part of another query, such as `show`, is left as it is.
+fn first_rows(sql: &str, rows: u32) -> String {
+    let mut bare = sql.trim_start_matches(|c: char| c.is_whitespace() || c == '(');
+    while let Some((_, rest)) = bare
+        .strip_prefix("--")
+        .and_then(|b| b.split_once('\n'))
+        .or(bare.strip_prefix("/*").and_then(|b| b.split_once("*/")))
+    {
+        bare = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '(');
+    }
+    let word = bare.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default().to_lowercase();
+    if ["select", "with", "values", "table"].contains(&word.as_str()) {
+        // The statement can end with a comment.
+        format!("select * from (\n{sql}\n) q limit {rows}")
+    } else {
+        sql.to_owned()
+    }
 }
 
 /// PostgreSQL prints `t`, but casts to text as `true`, which is what saving compares with.

@@ -9,7 +9,7 @@ use crate::{
         catalog::{Catalog, ForeignKey, ObjectName, Relation},
         change::{CopyRequest, CopyRows, CopyStep, CopySummary, OnExisting},
         connection::DatabaseType,
-        rows::{Cell, Row, RowSelection},
+        rows::{Cell, Row},
     },
 };
 
@@ -34,18 +34,23 @@ pub async fn plan(source: Side<'_>, target: Side<'_>, request: &CopyRequest) -> 
     if dialect != target.conn.dialect() {
         return Err(AppError::invalid("Rows can only be copied between databases of the same kind"));
     }
+    let limit = Some((MAX_ROWS as u32 + 1, 0));
     let (name, sql) = match &request.rows {
-        CopyRows::Matching { selection } => {
-            (&selection.relation, browse::select(source.catalog.relation(&selection.relation)?, selection, dialect)?)
-        }
+        CopyRows::Matching { selection } => (
+            &selection.relation,
+            browse::select(source.catalog.relation(&selection.relation)?, selection, dialect, limit)?,
+        ),
         CopyRows::Keys { relation, keys } => {
             let table = source.catalog.relation(relation)?;
             let key = &table.row_key;
-            (relation, select_by(table, key, keys.iter().map(|k| k.iter().cloned().map(Some).collect()), dialect)?)
+            (
+                relation,
+                select_by(table, key, keys.iter().map(|k| k.iter().cloned().map(Some).collect()), dialect, limit)?,
+            )
         }
     };
     let mut planner = Planner { source, target, request, dialect, groups: Vec::new(), missing: 0 };
-    let rows = planner.source.conn.fetch(&format!("{sql} limit {}", MAX_ROWS + 1)).await?;
+    let rows = planner.source.conn.fetch(&sql).await?;
     if rows.len() > MAX_ROWS {
         return Err(AppError::invalid(format!("Only {MAX_ROWS} rows can be copied at once. Filter the table first.")));
     }
@@ -63,6 +68,8 @@ pub async fn run(conn: &mut Connection, plan: &CopyPlan) -> AppResult<()> {
 /// Rows of one table, compared with the target.
 struct Group {
     relation: Relation,
+    /// The same table on the other side, where it can live in another schema.
+    target: Relation,
     requested: bool,
     added: Vec<Row>,
     different: Vec<Row>,
@@ -84,9 +91,9 @@ impl Planner<'_> {
         let mut queue = vec![(name, rows, true)];
         let mut seen: HashSet<(ObjectName, Vec<Cell>)> = HashSet::new();
         while let Some((name, mut rows, requested)) = queue.pop() {
-            let relation = self.matching_relation(&name)?;
+            let (relation, target) = self.matching_relations(&name)?;
             rows.retain(|row| seen.insert((name.clone(), pick(&relation, row, &relation.row_key))));
-            let group = self.compare(relation, rows, requested).await?;
+            let group = self.compare(relation, target, rows, requested).await?;
             let overwrite = requested && self.request.on_existing == OnExisting::Overwrite;
             let written: Vec<&Row> = group.added.iter().chain(group.different.iter().filter(|_| overwrite)).collect();
 
@@ -104,7 +111,7 @@ impl Planner<'_> {
                     continue;
                 }
                 let target = self.source.catalog.relation(&key.target)?;
-                let linked = self.fetch_by(true, target, &key.target_columns, missing).await?;
+                let linked = self.fetch_by(true, &target.clone(), &key.target_columns, missing).await?;
                 queue.push((key.target.clone(), linked, false));
             }
             self.merge(group);
@@ -113,26 +120,39 @@ impl Planner<'_> {
     }
 
     /// Rows are copied column by column, so both tables have to look the same.
-    fn matching_relation(&self, name: &ObjectName) -> AppResult<Relation> {
+    fn matching_relations(&self, name: &ObjectName) -> AppResult<(Relation, Relation)> {
         let source = self.source.catalog.relation(name)?;
-        let shape = |r: &Relation| r.columns.iter().map(|c| (c.name.clone(), c.type_name.clone())).collect::<Vec<_>>();
-        let other =
-            self.target.catalog.relations.iter().find(|r| r.name.name == name.name && shape(r) == shape(source));
-        let target =
-            other.ok_or_else(|| AppError::invalid(format!("The target has no {} with the same columns", name.name)))?;
+        let target = self.counterpart(source)?;
+        if !same_shape(source, target) {
+            return Err(AppError::invalid(format!("The target has no {} with the same columns", name.name)));
+        }
         if target.row_key.is_empty() || target.row_key != source.row_key {
             return Err(AppError::invalid(format!("{} needs the same primary key on both sides", name.name)));
         }
-        Ok(source.clone())
+        Ok((source.clone(), target.clone()))
     }
 
-    async fn compare(&mut self, relation: Relation, rows: Vec<Row>, requested: bool) -> AppResult<Group> {
+    /// The same schema comes first. In MySQL it never is the same, as a schema is a database there.
+    fn counterpart(&self, source: &Relation) -> AppResult<&Relation> {
+        let named = self.target.catalog.relations.iter().filter(|r| r.name.name == source.name.name);
+        named
+            .min_by_key(|r| (r.name != source.name, !same_shape(source, r)))
+            .ok_or_else(|| AppError::invalid(format!("The target has no {}", source.name.name)))
+    }
+
+    async fn compare(
+        &mut self,
+        relation: Relation,
+        target: Relation,
+        rows: Vec<Row>,
+        requested: bool,
+    ) -> AppResult<Group> {
         let keys = rows.iter().map(|row| pick(&relation, row, &relation.row_key)).collect();
-        let found = self.fetch_by(false, &relation, &relation.row_key, keys).await?;
+        let found = self.fetch_by(false, &target, &relation.row_key, keys).await?;
         let found: HashMap<_, _> =
             found.into_iter().map(|row| (pick(&relation, &row, &relation.row_key), row)).collect();
 
-        let mut group = Group { requested, added: vec![], different: vec![], identical: 0, relation };
+        let mut group = Group { requested, added: vec![], different: vec![], identical: 0, relation, target };
         for row in rows {
             match found.get(&pick(&group.relation, &row, &group.relation.row_key)) {
                 None => group.added.push(row),
@@ -158,9 +178,9 @@ impl Planner<'_> {
         if wanted.is_empty() {
             return Ok(Vec::new());
         }
-        let target = self.source.catalog.relation(&key.target)?;
-        let found = self.fetch_by(false, target, &key.target_columns, wanted.iter().cloned().collect()).await?;
-        let found: HashSet<_> = found.iter().map(|row| pick(target, row, &key.target_columns)).collect();
+        let target = self.counterpart(self.source.catalog.relation(&key.target)?)?.clone();
+        let found = self.fetch_by(false, &target, &key.target_columns, wanted.iter().cloned().collect()).await?;
+        let found: HashSet<_> = found.iter().map(|row| pick(&target, row, &key.target_columns)).collect();
         Ok(wanted.into_iter().filter(|value| !found.contains(value)).collect())
     }
 
@@ -175,18 +195,9 @@ impl Planner<'_> {
         columns: &[String],
         values: Vec<Vec<Cell>>,
     ) -> AppResult<Vec<Row>> {
-        let mut relation = relation.clone();
-        if !from_source {
-            // The same table can live in another schema, and in MySQL always does.
-            let same = |r: &&Relation| r.name.name == relation.name.name;
-            let found = self.target.catalog.relations.iter().find(same);
-            let name = found.map(|r| r.name.clone());
-            relation.name =
-                name.ok_or_else(|| AppError::invalid(format!("The target has no {}", relation.name.name)))?;
-        }
         let mut rows = Vec::new();
         for batch in values.chunks(BATCH) {
-            let sql = select_by(&relation, columns, batch.iter().cloned(), self.dialect)?;
+            let sql = select_by(relation, columns, batch.iter().cloned(), self.dialect, None)?;
             let side = if from_source { &mut self.source } else { &mut self.target };
             rows.extend(side.conn.fetch(&sql).await?);
         }
@@ -212,8 +223,7 @@ impl Planner<'_> {
         let mut steps = Vec::new();
         let mut writes = 0;
         for group in &self.groups {
-            let same = |r: &&Relation| r.name.name == group.relation.name.name;
-            let Some(target) = self.target.catalog.relations.iter().find(same) else { continue };
+            let target = &group.target;
             let table = self.dialect.object(&target.name);
             statements.extend(group.added.iter().map(|row| insert(&table, target, row, self.dialect)));
             writes += group.added.len();
@@ -260,35 +270,40 @@ fn pick(relation: &Relation, row: &Row, columns: &[String]) -> Vec<Cell> {
     columns.iter().map(|name| at(name).and_then(|i| row[i].clone())).collect()
 }
 
+fn same_shape(a: &Relation, b: &Relation) -> bool {
+    let shape = |r: &Relation| r.columns.iter().map(|c| (c.name.clone(), c.type_name.clone())).collect::<Vec<_>>();
+    shape(a) == shape(b)
+}
+
 fn select_by(
     relation: &Relation,
     columns: &[String],
     values: impl Iterator<Item = Vec<Cell>>,
     dialect: DatabaseType,
+    limit: Option<(u32, u32)>,
 ) -> AppResult<String> {
     if columns.is_empty() {
         return Err(AppError::invalid(format!("{} has no primary key", relation.name.name)));
     }
-    let everything = RowSelection { relation: relation.name.clone(), filter: String::new(), sort: None };
-    let all = browse::select(relation, &everything, dialect)?;
-    let (head, order) = all.split_once(" order by ").unwrap_or((&all, ""));
-    let tuple =
-        |cells: Vec<Cell>| format!("({})", cells.iter().map(|c| dialect.cell(c)).collect::<Vec<_>>().join(", "));
+    let kinds: Vec<_> = columns.iter().map(|name| relation.kind_of(name)).collect();
+    let tuple = |cells: Vec<Cell>| {
+        let values: Vec<_> = cells.iter().zip(&kinds).map(|(cell, kind)| dialect.value(cell, *kind)).collect();
+        format!("({})", values.join(", "))
+    };
     let list: Vec<_> = values.map(tuple).collect();
     let condition = if list.is_empty() {
         "1 = 0".to_owned()
     } else {
         format!("({}) in ({})", dialect.quote_list(columns), list.join(", "))
     };
-    let order = if order.is_empty() { String::new() } else { format!(" order by {order}") };
-    Ok(format!("{head} where {condition}{order}"))
+    browse::select_where(relation, condition, dialect, limit)
 }
 
 /// Computed columns are left to the target; identity values are kept, as other rows refer to them.
 fn insert(table: &str, relation: &Relation, row: &Row, dialect: DatabaseType) -> String {
-    let writable = relation.columns.iter().zip(row).filter(|(c, _)| !is_computed(&c.carry));
-    let (names, values): (Vec<_>, Vec<_>) = writable.map(|(c, v)| (&c.name, dialect.cell(v))).unzip();
-    let always = relation.columns.iter().any(|c| c.carry.contains("always as identity"));
+    let writable = relation.columns.iter().zip(row).filter(|(c, _)| !c.computed);
+    let (names, values): (Vec<_>, Vec<_>) = writable.map(|(c, v)| (&c.name, dialect.value(v, c.kind))).unzip();
+    let always = relation.columns.iter().any(|c| c.identity_always);
     let overriding = if always { " overriding system value" } else { "" };
     format!("insert into {table} ({}){overriding} values ({})", dialect.quote_list(&names), values.join(", "))
 }
@@ -300,12 +315,8 @@ fn update(table: &str, relation: &Relation, row: &Row, dialect: DatabaseType) ->
         .columns
         .iter()
         .zip(row)
-        .filter(|(c, _)| !relation.row_key.contains(&c.name) && !is_computed(&c.carry) && !c.carry.contains("identity"))
-        .map(|(c, v)| format!("{} = {}", dialect.quote(&c.name), dialect.cell(v)))
+        .filter(|(c, _)| !relation.row_key.contains(&c.name) && !c.computed && !c.identity_always)
+        .map(|(c, v)| format!("{} = {}", dialect.quote(&c.name), dialect.value(v, c.kind)))
         .collect();
     (!set.is_empty()).then(|| format!("update {table} set {} where {condition}", set.join(", ")))
-}
-
-fn is_computed(carry: &str) -> bool {
-    carry.contains("generated always as (")
 }

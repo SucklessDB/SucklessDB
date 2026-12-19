@@ -5,15 +5,17 @@
 //! Usage: `cargo run --example e2e_bridge -- <port>`
 
 use std::{
+    collections::HashMap,
     io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
     path::{Component, Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
     thread,
 };
 
 use app_lib::{
-    commands::AppState, connection_store::ConnectionStore, secrets::MemorySecrets, server::Sessions, specta_builder,
+    commands::AppState, connection_store::ConnectionStore, error::AppResult, secrets::SecretStore, server::Sessions,
+    specta_builder,
 };
 use tauri::{
     ipc::{CallbackFn, InvokeBody},
@@ -21,6 +23,32 @@ use tauri::{
     webview::InvokeRequest,
     Manager, WebviewWindow, WebviewWindowBuilder,
 };
+
+/// Forgets everything when the process ends.
+#[derive(Default)]
+struct MemorySecrets(Mutex<HashMap<String, String>>);
+
+impl MemorySecrets {
+    fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, String>> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+impl SecretStore for MemorySecrets {
+    fn get(&self, key: &str) -> AppResult<Option<String>> {
+        Ok(self.map().get(key).cloned())
+    }
+
+    fn set(&self, key: &str, value: &str) -> AppResult<()> {
+        self.map().insert(key.to_owned(), value.to_owned());
+        Ok(())
+    }
+
+    fn delete(&self, key: &str) -> AppResult<()> {
+        self.map().remove(key);
+        Ok(())
+    }
+}
 
 type Response = (&'static str, &'static str, Vec<u8>);
 
@@ -56,29 +84,46 @@ fn handle(mut stream: TcpStream, window: &WebviewWindow<MockRuntime>) -> std::io
     let mut request = String::new();
     reader.read_line(&mut request)?;
     let mut length = 0;
+    let mut origin = None;
     loop {
         let mut header = String::new();
         if reader.read_line(&mut header)? == 0 || header == "\r\n" {
             break;
         }
-        if let Some(value) = header.to_lowercase().strip_prefix("content-length:") {
+        let header = header.to_lowercase();
+        if let Some(value) = header.strip_prefix("content-length:") {
             length = value.trim().parse().unwrap_or(0);
+        } else if let Some(value) = header.strip_prefix("origin:") {
+            origin = Some(value.trim().to_owned());
         }
     }
     let mut body = vec![0; length];
     reader.read_exact(&mut body)?;
 
     let path = request.split_whitespace().nth(1).unwrap_or("/").split('?').next().unwrap_or("/");
+    // Any other page open in a browser could call the commands too. The test itself sends no origin.
+    let own = format!("http://{}", stream.local_addr()?);
+    let is_foreign = origin.is_some_and(|o| o != own);
     let (status, kind, content) = match path.strip_prefix("/invoke/") {
+        Some(_) if is_foreign => ("403 Forbidden", "text/plain", b"Not from here".to_vec()),
         Some(command) => invoke(window, command, &body),
         None => file(path),
     };
     write!(
         stream,
-        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        content.len()
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nContent-Security-Policy: {}\r\n\
+         Connection: close\r\n\r\n",
+        content.len(),
+        policy()
     )?;
     stream.write_all(&content)
+}
+
+/// The one of the real window, except that commands are called over HTTP here.
+fn policy() -> String {
+    let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).expect("valid JSON");
+    let policy = config["app"]["security"]["csp"].as_str().expect("the app has a policy");
+    policy.replace("connect-src ", "connect-src 'self' ")
 }
 
 fn invoke(window: &WebviewWindow<MockRuntime>, command: &str, body: &[u8]) -> Response {

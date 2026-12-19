@@ -17,6 +17,9 @@ pub enum AppError {
         /// 1-based character offset into the statement.
         position: Option<u32>,
     },
+    /// A statement wanted to write where only reading was allowed.
+    #[error("{message}")]
+    ReadOnly { message: String },
     /// An SSH host we have not seen before. The user has to confirm the fingerprint.
     #[error("The authenticity of SSH host {host}:{port} is not confirmed")]
     UnknownHost { host: String, port: u16, fingerprint: String },
@@ -46,6 +49,12 @@ impl AppError {
 
     pub fn query(message: impl Into<String>) -> Self {
         Self::Query { message: message.into(), detail: None, hint: None, position: None }
+    }
+}
+
+impl From<std::io::Error> for AppError {
+    fn from(error: std::io::Error) -> Self {
+        Self::storage(format!("Could not write the file: {error}"))
     }
 }
 

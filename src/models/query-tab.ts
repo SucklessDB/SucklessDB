@@ -3,7 +3,7 @@ import { commands, type QueryPlan, type QueryResult, type ResultColumn } from '@
 import { call, isKind, messageOf } from '@/services/backend';
 import { GridCursor, type GridData, type GridRow, NO_COLUMNS } from './grid';
 import type { OpenDatabase } from './open-database';
-import { changesStructure } from './sql';
+import { changesStructure, mayHideWrite } from './sql';
 
 /** Rows kept from one statement. More are counted, and an export reads all of them. */
 export const RESULT_LIMIT = 1000;
@@ -89,16 +89,26 @@ export class QueryTab {
         this.title.set(title);
     }
 
-    /** Runs statements in order and stops at the first that fails. */
-    public async execute(statements: readonly Statement[]) {
-        if (this.runningId() || !statements.length) return;
+    /**
+     * Runs statements in order and stops at the first that fails. Returns those left to confirm, when
+     * one turned out to write on production.
+     */
+    public async execute(statements: readonly Statement[], confirmed = false): Promise<readonly Statement[]> {
+        if (this.runningId() || !statements.length) return [];
+        const isGuarded = !confirmed && !!this.database.confirmName();
+        let unconfirmed: readonly Statement[] = [];
         const id = this.start(statements.length);
         try {
-            for (const { sql, offset } of statements) {
+            for (const [i, { sql, offset }] of statements.entries()) {
+                const readOnly = isGuarded && mayHideWrite(sql);
                 const run = new QueryRun(sql, offset);
                 try {
-                    run.result.set(await call(commands.runQuery(this.database.ref, id, sql, RESULT_LIMIT)));
+                    run.result.set(await call(commands.runQuery(this.database.ref, id, sql, RESULT_LIMIT, readOnly)));
                 } catch (error) {
+                    if (readOnly && isKind(error, 'readOnly')) {
+                        unconfirmed = statements.slice(i);
+                        break;
+                    }
                     run.error.set(explain(error));
                 }
                 this.runs.update(runs => [...runs, run]);
@@ -109,6 +119,7 @@ export class QueryTab {
             this.runningId.set(undefined);
         }
         if (statements.some(s => changesStructure(s.sql))) await this.database.reloadCatalog();
+        return unconfirmed;
     }
 
     public async explain(statement: Statement, measure: boolean) {

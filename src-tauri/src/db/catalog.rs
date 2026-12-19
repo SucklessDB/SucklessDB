@@ -9,7 +9,7 @@ use super::Connection;
 use crate::{
     error::{AppError, AppResult},
     shared_types::{
-        catalog::{Catalog, ForeignKey, Index, ObjectName, ObjectRef, Relation},
+        catalog::{Catalog, ForeignKey, Index, ObjectName, ObjectRef, OnDelete, Relation},
         connection::{DatabaseType, ServerInfo},
         rows::{Cell, Row},
     },
@@ -86,12 +86,16 @@ fn row_key(relation: &Relation) -> Vec<String> {
     primary.or_else(|| relation.indexes.iter().find(required)).map(|i| i.columns.clone()).unwrap_or_default()
 }
 
+fn index(row: &mut Row) -> AppResult<Index> {
+    Ok(Index { columns: list(row, 3)?, unique: flag(row, 4), primary: flag(row, 5), name: text(row, 2) })
+}
+
 fn foreign_key(row: &mut Row) -> AppResult<ForeignKey> {
     Ok(ForeignKey {
         columns: list(row, 3)?,
         target_columns: list(row, 6)?,
         name: text(row, 2),
         target: ObjectName::new(text(row, 4), text(row, 5)),
-        on_delete: text(row, 7).to_lowercase(),
+        on_delete: OnDelete::read(&text(row, 7)),
     })
 }

@@ -4,7 +4,7 @@ use std::io::Write;
 
 use super::{ddl, RowSink};
 use crate::{
-    error::{AppError, AppResult},
+    error::AppResult,
     shared_types::{
         catalog::{Relation, ValueKind},
         connection::DatabaseType,
@@ -100,22 +100,11 @@ fn csv_field(value: Option<&str>, separator: &str) -> String {
 
 fn sql_value(cell: &Cell, kind: ValueKind, dialect: DatabaseType) -> String {
     let Some(value) = cell else { return "null".into() };
-    let is_plain_number = kind == ValueKind::Number && value.parse::<f64>().is_ok_and(f64::is_finite);
-    let is_mysql_bytes = kind == ValueKind::Binary && dialect == DatabaseType::MySQL;
-    if is_plain_number || is_mysql_bytes && value.len() > 2 {
-        return value.clone();
-    }
     match (kind, value.as_str()) {
-        (ValueKind::Binary, "0x") => "''".into(),
+        (ValueKind::Number, _) if value.parse::<f64>().is_ok_and(f64::is_finite) => value.clone(),
         (ValueKind::Boolean, "t") => "true".into(),
         (ValueKind::Boolean, "f") => "false".into(),
-        _ => dialect.literal(value),
-    }
-}
-
-impl From<std::io::Error> for AppError {
-    fn from(error: std::io::Error) -> Self {
-        Self::storage(format!("Could not write the file: {error}"))
+        _ => dialect.value(cell, kind),
     }
 }
 

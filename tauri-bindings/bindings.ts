@@ -145,10 +145,11 @@ async copyRows(from: DatabaseRef, to: DatabaseRef, request: CopyRequest, write: 
 },
 /**
  * Runs one statement. `run_id` is chosen by the caller, so it can cancel before the answer comes.
+ * With `read_only` a statement that writes after all fails with the `readOnly` error.
  */
-async runQuery(at: DatabaseRef, runId: string, sql: string, limit: number) : Promise<Result<QueryResult, AppError>> {
+async runQuery(at: DatabaseRef, runId: string, sql: string, limit: number, readOnly: boolean) : Promise<Result<QueryResult, AppError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("run_query", { at, runId, sql, limit }) };
+    return { status: "ok", data: await TAURI_INVOKE("run_query", { at, runId, sql, limit, readOnly }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -235,6 +236,10 @@ export type AppError =
  * The database refused a statement.
  */
 { kind: "query"; message: string; detail: string | null; hint: string | null; position: number | null } | 
+/**
+ * A statement wanted to write where only reading was allowed.
+ */
+{ kind: "readOnly"; message: string } | 
 /**
  * An SSH host we have not seen before. The user has to confirm the fingerprint.
  */
@@ -333,8 +338,7 @@ export type ExportSource =
  * Rows the frontend already has.
  */
 { kind: "rows"; columns: ResultColumn[]; rows: ((string | null)[])[] }
-export type ForeignKey = { name: string; columns: string[]; target: ObjectName; targetColumns: string[]; onDelete: string }
-export type ForeignKeySpec = { name: string; columns: string[]; target: ObjectName; targetColumns: string[]; onDelete: string }
+export type ForeignKey = { name: string; columns: string[]; target: ObjectName; targetColumns: string[]; onDelete: OnDelete }
 export type Index = { name: string; 
 /**
  * Column names, or expressions for functional indexes.
@@ -346,6 +350,10 @@ export type ObjectName = { schema: string; name: string }
  * Points at one object, for reading its definition or dropping it.
  */
 export type ObjectRef = { kind: "table"; name: ObjectName } | { kind: "view"; name: ObjectName; materialized: boolean } | { kind: "routine"; name: ObjectName; routine: RoutineKind; arguments: string } | { kind: "trigger"; name: string; table: ObjectName }
+/**
+ * What happens to a row when the one it points to is deleted.
+ */
+export type OnDelete = "no action" | "restrict" | "cascade" | "set null" | "set default"
 export type OnExisting = "keep" | "overwrite"
 /**
  * Rows and times are totals of all repetitions.
@@ -443,7 +451,7 @@ export type RowSelection = { relation: ObjectName;
  */
 filter: string; sort: Sort | null }
 export type SavedConnection = { id: string; config: ConnectionConfig }
-export type SchemaChange = { kind: "createTable"; name: ObjectName; columns: ColumnSpec[]; primaryKey: string[]; foreignKeys: ForeignKeySpec[] } | { kind: "renameTable"; table: ObjectName; to: string } | { kind: "addColumn"; table: ObjectName; column: ColumnSpec } | { kind: "alterColumn"; table: ObjectName; name: string; column: ColumnSpec } | { kind: "dropColumn"; table: ObjectName; name: string } | { kind: "createIndex"; table: ObjectName; name: string; columns: string[]; unique: boolean } | { kind: "dropIndex"; table: ObjectName; name: string } | { kind: "addForeignKey"; table: ObjectName; key: ForeignKeySpec } | { kind: "dropForeignKey"; table: ObjectName; name: string } | { kind: "dropObject"; object: ObjectRef } | 
+export type SchemaChange = { kind: "createTable"; name: ObjectName; columns: ColumnSpec[]; primaryKey: string[]; foreignKeys: ForeignKey[] } | { kind: "renameTable"; table: ObjectName; to: string } | { kind: "addColumn"; table: ObjectName; column: ColumnSpec } | { kind: "alterColumn"; table: ObjectName; name: string; column: ColumnSpec } | { kind: "dropColumn"; table: ObjectName; name: string } | { kind: "createIndex"; table: ObjectName; name: string; columns: string[]; unique: boolean } | { kind: "dropIndex"; table: ObjectName; name: string } | { kind: "addForeignKey"; table: ObjectName; key: ForeignKey } | { kind: "dropForeignKey"; table: ObjectName; name: string } | { kind: "dropObject"; object: ObjectRef } | 
 /**
  * A view, routine or trigger written as SQL: a new one, or a new version of `replaces`.
  */

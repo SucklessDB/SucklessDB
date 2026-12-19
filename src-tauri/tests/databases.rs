@@ -95,7 +95,7 @@ async fn fixture(db_type: DatabaseType, name: &str) -> Server {
 }
 
 async fn execute(server: &Server, database: &str, sql: &str) -> QueryResult {
-    server.run(database, "setup", sql, 1000).await.unwrap_or_else(|e| panic!("{e:?} in {sql}"))
+    server.run(database, "setup", sql, 1000, false).await.unwrap_or_else(|e| panic!("{e:?} in {sql}"))
 }
 
 fn name(db_type: DatabaseType, database: &str, table: &str) -> ObjectName {
@@ -122,7 +122,7 @@ async fn reads_the_catalog() {
         let orders = catalog.relation(&name(db_type, db, "orders")).unwrap();
         assert_eq!(orders.row_key, ["id"]);
         assert_eq!(orders.foreign_keys[0].target.name, "users");
-        assert_eq!(orders.foreign_keys[0].on_delete, "cascade");
+        assert_eq!(orders.foreign_keys[0].on_delete, OnDelete::Cascade);
         assert!(orders.column("id").is_some_and(|c| !c.nullable && c.kind == ValueKind::Number));
         assert_eq!(orders.column("data").unwrap().kind, ValueKind::Json);
         assert_eq!(orders.column("raw").unwrap().kind, ValueKind::Binary);
@@ -266,13 +266,14 @@ async fn runs_queries() {
     for db_type in [PostgreSQL, MySQL] {
         let db = "sdb_queries";
         let server = std::sync::Arc::new(fixture(db_type, "queries").await);
-        let cut = server.run(db, "a", "select id, note from orders", 7).await.unwrap();
+        let cut = server.run(db, "a", "select id, note from orders", 7, false).await.unwrap();
         assert_eq!((cut.rows.len(), cut.total), (7, 30));
         assert_eq!((cut.columns[0].kind, cut.columns[1].kind), (ValueKind::Number, ValueKind::Text));
-        let changed = server.run(db, "a", "update orders set paid = true where id < 4", 7).await.unwrap();
+        let changed = server.run(db, "a", "update orders set paid = true where id < 4", 7, false).await.unwrap();
         assert!(changed.columns.is_empty() && changed.total == 3);
 
-        let Err(AppError::Query { message, position, .. }) = server.run(db, "a", "select nope from orders", 1).await
+        let Err(AppError::Query { message, position, .. }) =
+            server.run(db, "a", "select nope from orders", 1, false).await
         else {
             panic!("expected a query error");
         };
@@ -288,7 +289,7 @@ async fn runs_queries() {
         let sleep = if db_type == PostgreSQL { "select pg_sleep(60)" } else { "select sleep(60) from orders" };
         let running = tokio::spawn({
             let server = server.clone();
-            async move { server.run(db, "slow", sleep, 1).await }
+            async move { server.run(db, "slow", sleep, 1, false).await }
         });
         let started = std::time::Instant::now();
         while !running.is_finished() {
@@ -327,7 +328,14 @@ async fn explains_without_changing_anything() {
         let plan = explain("delete from orders where note = 'x'", false).await.unwrap();
         assert_eq!((plan.steps[0].name.as_str(), plan.steps[0].target.as_str()), ("Delete", "orders"));
         assert!(plan.steps[1].whole_table && plan.steps[1].depth == 1);
-        assert!(matches!(explain("delete from orders where id = 5", true).await, Err(AppError::Query { .. })));
+        for source in [
+            ExportSource::Query { sql: "select id from orders".into() },
+            ExportSource::Table { selection: all(name(db_type, database, "orders")) },
+        ] {
+            let format = ExportFormat::Csv { separator: ",".into(), header: false };
+            server.export(database, ExportRequest { source, format, limit: None }, Vec::new()).await.unwrap();
+        }
+        assert!(matches!(explain("delete from orders where id = 5", true).await, Err(AppError::ReadOnly { .. })));
         execute(&server, database, "rollback").await;
         assert_eq!(count().await, cell("30"));
 
@@ -409,12 +417,12 @@ async fn changes_the_structure() {
         };
         let int = if db_type == PostgreSQL { "integer" } else { "int" };
         let shipments = name(db_type, db, "shipments");
-        let to_orders = ForeignKeySpec {
+        let to_orders = ForeignKey {
             name: "shipments_order".into(),
             columns: vec!["order_id".into()],
             target: orders.clone(),
             target_columns: vec!["id".into()],
-            on_delete: "cascade".into(),
+            on_delete: OnDelete::Cascade,
         };
         let changes = [
             SchemaChange::CreateTable {
@@ -500,6 +508,14 @@ async fn exports_rows_that_load_back() {
         assert!(csv_text.contains("\"a;\"\"b'\"") && csv_text.lines().count() == 31);
         let query = ExportSource::Query { sql: "select id from orders;".into() };
         assert_eq!(text(query, csv.clone(), Some(3)).await.1, 3);
+        // Two columns of one name, a comment at the end and what cannot be a part of another query.
+        for sql in
+            ["select a.id, b.id from orders a join orders b on a.id = b.id -- all", "/* x */ (select id from orders)"]
+        {
+            assert_eq!(text(ExportSource::Query { sql: sql.into() }, csv.clone(), Some(3)).await.1, 3);
+        }
+        let show = if db_type == PostgreSQL { "show search_path" } else { "show tables" };
+        assert_eq!(text(ExportSource::Query { sql: show.into() }, csv.clone(), Some(1)).await.1, 1);
         let harmful = ExportRequest {
             source: ExportSource::Query { sql: "delete from orders".into() },
             format: csv,
@@ -541,6 +557,16 @@ async fn copies_rows_with_what_they_point_to() {
         execute(&server, b, "delete from orders where id > 10").await;
         execute(&server, b, "delete from users where id > 10").await;
         execute(&server, b, "update orders set note = 'changed there' where id = 10").await;
+        let raw = if db_type == PostgreSQL { r"'\x00ff'" } else { "0x00ff" };
+        execute(&server, a, &format!("update orders set raw = {raw} where id in (10, 12)")).await;
+        execute(&server, a, &format!("update orders set raw = {} where id = 11", "''")).await;
+        if db_type == PostgreSQL {
+            // Comes first in the catalog, but is not the one to copy to.
+            execute(&server, b, "create schema archive").await;
+            execute(&server, b, "create table archive.orders (like public.orders including all)").await;
+            execute(&server, b, "create table archive.users (like public.users including all)").await;
+            server.reload_catalog(b).await.unwrap();
+        }
         let request = |include_linked, on_existing| CopyRequest {
             rows: CopyRows::Matching {
                 selection: RowSelection { filter: "id > 8 and id <= 12".into(), ..all(name(db_type, a, "orders")) },
@@ -568,7 +594,56 @@ async fn copies_rows_with_what_they_point_to() {
         assert_eq!(summary.writes, 5);
         let rows = execute(&server, b, "select note from orders where id in (10, 12) order by id").await.rows;
         assert_eq!(rows, [[cell("note 10")], [cell("note 12")]]);
+        let length =
+            execute(&server, b, "select length(raw) from orders where id in (10, 11, 12) order by id").await.rows;
+        assert_eq!(length, [[cell("2")], [cell("0")], [cell("2")]]);
         assert_eq!(copy(request(true, OnExisting::Keep), false).await.unwrap().writes, 0);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the servers from compose.yaml"]
+async fn finds_rows_by_a_binary_key() {
+    let db = "sdb_binary";
+    let server = fixture(MySQL, "binary").await;
+    execute(&server, db, "create table files (id binary(16) primary key, body blob, note text)").await;
+    execute(&server, db, "insert into files values (0x000102030405060708090a0b0c0d0e0f, 0xff, 'old')").await;
+    let row = server.rows(db, &all(name(MySQL, db, "files")), 0, 1).await.unwrap().rows.remove(0);
+    let change = |row| [TableChanges { relation: name(MySQL, db, "files"), rows: vec![row] }];
+    let key = vec![row[0].clone().unwrap()];
+    let cells = vec![CellChange { column: "note".into(), old: cell("old"), new: cell("new") }];
+    server.apply_changes(db, &change(RowChange::Update { key: key.clone(), cells })).await.unwrap();
+    assert_eq!(execute(&server, db, "select note from files").await.rows, [[cell("new")]]);
+    server.apply_changes(db, &change(RowChange::Delete { key })).await.unwrap();
+    assert_eq!(execute(&server, db, "select * from files").await.total, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the servers from compose.yaml"]
+async fn notices_a_write_hidden_in_a_function() {
+    for db_type in [PostgreSQL, MySQL] {
+        let db = "sdb_hidden";
+        let server = fixture(db_type, "hidden").await;
+        let purge = if db_type == PostgreSQL {
+            "create function cleanup() returns int language sql as $$ delete from keyless; select 1 $$"
+        } else {
+            "create function cleanup() returns int deterministic modifies sql data \
+             begin delete from keyless; return 1; end"
+        };
+        execute(&server, db, purge).await;
+        let guarded = |sql: &'static str| server.run(db, "setup", sql, 10, true);
+        let count = || async { execute(&server, db, "select * from keyless").await.total };
+        assert_eq!(guarded("select * from keyless").await.unwrap().total, 5);
+        assert!(matches!(guarded("select cleanup()").await, Err(AppError::ReadOnly { .. })));
+        assert_eq!(count().await, 5);
+        // The session can write again, also after a transaction that failed.
+        execute(&server, db, "begin").await;
+        assert!(guarded("select nope").await.is_err());
+        execute(&server, db, "rollback").await;
+        execute(&server, db, "delete from keyless where a = 1").await;
+        assert_eq!(count().await, 4);
+        execute(&server, db, "select cleanup()").await;
+        assert_eq!(count().await, 0);
     }
 }
 

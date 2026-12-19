@@ -94,7 +94,7 @@ export async function database(app, dbType) {
     await app.invoke('connect', { id, trustedHost: null });
     const run = async (name, sql) => {
         const at = { connection: id, database: name };
-        const { rows } = await app.invoke('run_query', { at, runId: 'setup', sql, limit: 1000 });
+        const { rows } = await app.invoke('run_query', { at, runId: 'setup', sql, limit: 1000, readOnly: false });
         return rows;
     };
     return {

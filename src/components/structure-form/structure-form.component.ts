@@ -2,7 +2,6 @@ import {
     ChangeDetectionStrategy,
     Component,
     computed,
-    effect,
     inject,
     input,
     linkedSignal,
@@ -10,18 +9,17 @@ import {
     signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { commands, type SchemaChange } from '@tauri-bindings';
+import { commands, type OnDelete, type SchemaChange } from '@tauri-bindings';
 import { ConfirmSqlComponent } from '@/components/confirm-sql/confirm-sql.component';
 import { dropChange, isPrimary, PART_LABELS, type Part } from '@/components/structure-view/structure-parts';
 import { displayName } from '@/models/names';
 import type { TableTab } from '@/models/table-tab';
 import { COLUMN_TYPES, ON_DELETE } from '@/models/types';
 import { call, messageOf } from '@/services/backend';
+import { previewed } from '@/services/previewed';
 import { AutofocusDirective } from '@/ui-utils/autofocus/autofocus.directive';
 import { CheckboxComponent } from '@/ui-utils/checkbox/checkbox.component';
 import { ToastService } from '@/ui-utils/toast/toast.service';
-
-const PREVIEW_DELAY = 120;
 
 /** Changes one part of a table. The SQL under the fields is what will run. */
 @Component({
@@ -51,11 +49,9 @@ export class StructureFormComponent {
     protected readonly unique = linkedSignal(() => this.part().index?.unique ?? false);
     protected readonly fromColumn = linkedSignal(() => this.freeColumns()[0] ?? '');
     protected readonly target = linkedSignal(() => this.targets()[0]?.key ?? '');
-    protected readonly onDelete = signal<string>(ON_DELETE[0]);
+    protected readonly onDelete = signal<OnDelete>(ON_DELETE[0]);
 
-    protected readonly statements = signal<string[] | undefined>(undefined);
     protected readonly busy = signal(false);
-    protected readonly error = signal<string | undefined>(undefined);
 
     protected readonly database = computed(() => this.tab().database);
     protected readonly freeColumns = computed(() => {
@@ -136,18 +132,16 @@ export class StructureFormComponent {
         return { kind: 'addForeignKey', table, key };
     });
 
-    constructor() {
-        effect(onCleanup => {
-            const change = this.change();
-            this.error.set(undefined);
-            if (!change) return this.statements.set([]);
-            const timer = setTimeout(() => this.preview(change), PREVIEW_DELAY);
-            onCleanup(() => clearTimeout(timer));
-        });
-    }
+    protected readonly preview = previewed(this.change, change =>
+        call(commands.previewSchemaChange(this.database().ref, change)),
+    );
+    protected readonly error = linkedSignal<SchemaChange | undefined, string | undefined>({
+        source: this.change,
+        computation: () => undefined,
+    });
 
     protected async apply() {
-        const change = this.change();
+        const change = this.preview.ready();
         if (!change || this.busy()) return;
         this.busy.set(true);
         this.error.set(undefined);
@@ -170,17 +164,6 @@ export class StructureFormComponent {
             this.closed.emit();
             this.database().drop({ kind: 'table', name: this.tab().name() });
         } else this.asksToDrop.set(true);
-    }
-
-    private async preview(change: SchemaChange) {
-        try {
-            const statements = await call(commands.previewSchemaChange(this.database().ref, change));
-            if (change === this.change()) this.statements.set(statements);
-        } catch (error) {
-            if (change !== this.change()) return;
-            this.statements.set([]);
-            this.error.set(messageOf(error));
-        }
     }
 }
 

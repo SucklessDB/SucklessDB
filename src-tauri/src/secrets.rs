@@ -1,5 +1,3 @@
-use std::{collections::HashMap, sync::Mutex};
-
 use keyring::Entry;
 #[cfg(target_os = "macos")]
 use security_framework::{
@@ -143,32 +141,6 @@ impl SecretStore for Keychain {
 
 fn keychain_error(error: impl std::fmt::Display) -> AppError {
     AppError::storage(format!("The system keychain refused: {error}"))
-}
-
-/// Forgets everything when the process ends. For tests.
-#[derive(Default)]
-pub struct MemorySecrets(Mutex<HashMap<String, String>>);
-
-impl MemorySecrets {
-    fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, String>> {
-        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-}
-
-impl SecretStore for MemorySecrets {
-    fn get(&self, key: &str) -> AppResult<Option<String>> {
-        Ok(self.map().get(key).cloned())
-    }
-
-    fn set(&self, key: &str, value: &str) -> AppResult<()> {
-        self.map().insert(key.to_owned(), value.to_owned());
-        Ok(())
-    }
-
-    fn delete(&self, key: &str) -> AppResult<()> {
-        self.map().remove(key);
-        Ok(())
-    }
 }
 
 #[cfg(all(test, target_os = "macos"))]

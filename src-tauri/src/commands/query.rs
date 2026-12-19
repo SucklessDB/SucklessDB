@@ -8,6 +8,7 @@ use crate::{
 };
 
 /// Runs one statement. `run_id` is chosen by the caller, so it can cancel before the answer comes.
+/// With `read_only` a statement that writes after all fails with the `readOnly` error.
 #[specta]
 #[command]
 pub async fn run_query(
@@ -16,8 +17,9 @@ pub async fn run_query(
     run_id: String,
     sql: String,
     limit: u32,
+    read_only: bool,
 ) -> AppResult<QueryResult> {
-    state.server(&at).await?.run(&at.database, &run_id, &sql, limit).await
+    state.server(&at).await?.run(&at.database, &run_id, &sql, limit, read_only).await
 }
 
 #[specta]

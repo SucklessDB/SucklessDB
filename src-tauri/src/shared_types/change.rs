@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use super::{
-    catalog::{ObjectName, ObjectRef},
+    catalog::{ForeignKey, ObjectName, ObjectRef},
     rows::{Cell, RowSelection},
 };
 
@@ -57,16 +57,6 @@ pub struct ColumnSpec {
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ForeignKeySpec {
-    pub name: String,
-    pub columns: Vec<String>,
-    pub target: ObjectName,
-    pub target_columns: Vec<String>,
-    pub on_delete: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum SchemaChange {
     CreateTable {
@@ -75,7 +65,7 @@ pub enum SchemaChange {
         #[serde(rename = "primaryKey")]
         primary_key: Vec<String>,
         #[serde(rename = "foreignKeys")]
-        foreign_keys: Vec<ForeignKeySpec>,
+        foreign_keys: Vec<ForeignKey>,
     },
     RenameTable {
         table: ObjectName,
@@ -106,7 +96,7 @@ pub enum SchemaChange {
     },
     AddForeignKey {
         table: ObjectName,
-        key: ForeignKeySpec,
+        key: ForeignKey,
     },
     DropForeignKey {
         table: ObjectName,

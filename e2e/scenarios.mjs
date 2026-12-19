@@ -304,6 +304,12 @@ export function scenarios(dbType, port) {
         await key('u');
         await page.locator('tr.deleted').waitFor({ state: 'detached' });
         await key('Backspace');
+        await key('Mod+s');
+        await button('Discard all').click();
+        await page.locator('tr.deleted').waitFor({ state: 'detached' });
+        await grid().waitFor();
+        await key('u');
+        await page.locator('tr.deleted').waitFor();
         await key('a');
         await page.locator('tr.added').waitFor();
         await cell(0, 'note').dblclick();
@@ -427,7 +433,14 @@ export function scenarios(dbType, port) {
         await type('select nope from visits');
         await key('Mod+Shift+E');
         await page.locator('sdb-query-view').getByRole('alert').getByText(/nope/).waitFor();
-        if (isPostgres) await page.locator('.cm-error', { hasText: 'nope' }).waitFor();
+        if (isPostgres) {
+            const mark = page.locator('.cm-error', { hasText: 'nope' });
+            await mark.waitFor();
+            await page.getByRole('tab').first().click();
+            await mark.waitFor({ state: 'detached' });
+            await page.getByRole('tab', { name: /^Query/ }).last().click();
+            await mark.waitFor();
+        }
 
         await editorFocused();
         await key('Mod+a');
@@ -439,6 +452,35 @@ export function scenarios(dbType, port) {
         await editorFocused();
         await closeQuery();
         await db.run(shop, 'drop table visits');
+    });
+
+    test('keeps what is being written when the structure is read again', async () => {
+        await db.run(shop, 'create view vips as select id, name from customers where vip');
+        const reload = async () => {
+            await key('Mod+k');
+            await write(page.getByLabel('Search'), 'reload structure');
+            await key('Enter');
+        };
+        await reload();
+        await option(/^Views/).click();
+        await option(/^vips/).click();
+        await grid().waitFor();
+        await key('d');
+        await page.locator('sdb-definition-view').getByText(/vip/i).first().waitFor();
+        await key('e');
+        await editorFocused();
+        await key('Mod+a');
+        await type('select 1 as unfinished');
+        await db.run(shop, 'create table marker (id int)');
+        await reload();
+        await option(/^marker/).waitFor();
+        await page.locator('.cm-content').getByText('select 1 as unfinished').waitFor();
+        await page.locator('sdb-definition-view').getByRole('button', { name: /^Cancel/ }).click();
+        await db.run(shop, 'drop table marker');
+        await db.run(shop, 'drop view vips');
+        await reload();
+        await page.getByLabel('Database objects').getByRole('option', { name: /^vips/ }).waitFor({ state: 'detached' });
+        await option(/^Views/).click();
     });
 
     test('changes the structure', async () => {
@@ -542,7 +584,35 @@ export function scenarios(dbType, port) {
         await write(page.locator('sdb-review-panel input'), shop);
         await button('Save changes').click();
         await toast('Changes saved');
-        await runQuery('delete from orders where id = 2');
+        const form = page.locator('sdb-structure-form');
+        await grid().waitFor();
+        await key('d');
+        await option('New column').click();
+        await write(form.getByLabel('Name'), 'sneaky');
+        await write(form.getByLabel('Type', { exact: true }), 'int');
+        await form.locator('pre').getByText(/sneaky/).waitFor();
+        await key('Enter');
+        await form.getByText('This is production').waitFor();
+        await page.waitForTimeout(300);
+        assert.deepEqual(await db.run(shop, "select count(*) from information_schema.columns where column_name = 'sneaky'"), [['0']]);
+        await key('Escape');
+        await form.waitFor({ state: 'detached' });
+        await key('d');
+        await grid().waitFor();
+        await db.run(
+            shop,
+            isPostgres
+                ? 'create function cleanup() returns int language sql as $$ delete from orders where id = 2; select 1 $$'
+                : 'create function cleanup() returns int deterministic modifies sql data begin delete from orders where id = 2; return 1; end',
+        );
+        await runQuery('select cleanup()');
+        await page.locator('sdb-query-view').getByText('This is production').waitFor();
+        await key('Escape');
+        await db.run(shop, 'drop function cleanup');
+        await editorFocused();
+        await key('Mod+a');
+        await type('delete from orders where id = 2');
+        await key('Mod+Enter');
         await page.locator('sdb-query-view').getByText('This is production').waitFor();
         await key('Escape');
         assert.deepEqual(await db.run(shop, 'select count(*) from orders where id = 2'), [['1']]);
@@ -558,6 +628,7 @@ export function scenarios(dbType, port) {
         assert.equal(await plan.getByText('Own time').count(), 0);
         await key('Mod+Shift+E');
         await plan.getByText('Own time').waitFor();
+        await page.locator('[aria-label="Plan"]:focus').waitFor();
         await key('Escape');
         await editorFocused();
         await key('Mod+a');
@@ -764,6 +835,14 @@ export function scenarios(dbType, port) {
         await page.waitForFunction(() => document.activeElement.textContent.trim() === 'Keep working');
         await key('Escape');
         await grid().waitFor();
+        await key('Shift+)');
+        await option(/Local.*connected/).waitFor();
+        await key('Shift+X');
+        await key('Mod+k');
+        await page.getByText('Disconnect Local and lose 1 unsaved change').waitFor();
+        await key('Escape');
+        await option(/Local.*connected/).click();
+        await grid().waitFor();
         await requestClose();
         await button('Quit anyway').click();
         assert.equal(await isClosed(), true);
@@ -786,6 +865,12 @@ export function scenarios(dbType, port) {
         await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'Connections');
         await key('Enter');
         await page.getByRole('tab', { name: /^Query/ }).first().waitFor();
+    });
+
+    test('lets no other page call the backend', async () => {
+        const call = Origin => fetch(`${app.url}/invoke/list_connections`, { method: 'POST', body: '{}', headers: { Origin } });
+        assert.equal((await call('https://example.com')).status, 403);
+        assert.equal((await call(app.url)).status, 200);
     });
 
     test('went through all of it without an error in the console', () => {

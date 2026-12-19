@@ -141,13 +141,17 @@ fn split_and(filter: &str) -> Vec<&str> {
 }
 
 fn split_outside_quotes<'a>(text: &'a str, separator: &str) -> Vec<&'a str> {
-    let (mut parts, mut start, mut quoted) = (Vec::new(), 0, false);
+    let (mut parts, mut start, mut quote) = (Vec::new(), 0, None);
     for (i, c) in text.char_indices() {
-        if c == '\'' {
-            quoted = !quoted;
+        match quote {
+            Some(open) if c == open => quote = None,
+            None if c == '\'' => quote = Some(c),
+            // Around a name, which comes first. Anywhere else it is a part of the value.
+            None if c == '"' && text[start.min(i)..i].trim().is_empty() => quote = Some(c),
+            _ => {}
         }
         let here = text.get(i..i + separator.len()).is_some_and(|s| s.eq_ignore_ascii_case(separator));
-        if !quoted && here && i >= start {
+        if quote.is_none() && here && i >= start {
             parts.push(text[start..i].trim());
             start = i + separator.len();
         }
@@ -170,6 +174,8 @@ mod tests {
             nullable: true,
             default: None,
             generated: false,
+            computed: false,
+            identity_always: false,
             options: vec![],
             carry: String::new(),
         };

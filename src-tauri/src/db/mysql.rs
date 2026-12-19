@@ -19,6 +19,8 @@ use crate::{
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// "Query execution was interrupted", sent after KILL QUERY.
 const ER_QUERY_INTERRUPTED: u16 = 1317;
+/// "Cannot execute statement in a READ ONLY transaction".
+const ER_READ_ONLY_TRANSACTION: u16 = 1792;
 /// Character set id of raw bytes.
 const BINARY_CHARSET: u16 = 63;
 
@@ -195,6 +197,9 @@ fn value_kind(column: &Column) -> ValueKind {
 fn to_error(error: mysql_async::Error) -> AppError {
     match error {
         mysql_async::Error::Server(e) if e.code == ER_QUERY_INTERRUPTED => AppError::Cancelled,
+        mysql_async::Error::Server(e) if e.code == ER_READ_ONLY_TRANSACTION => {
+            AppError::ReadOnly { message: e.message }
+        }
         // Wrong password, no access to the database, unknown database.
         mysql_async::Error::Server(e) if [1044, 1045, 1049].contains(&e.code) => AppError::connection(e.message),
         mysql_async::Error::Server(e) => AppError::query(e.message),

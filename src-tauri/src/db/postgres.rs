@@ -131,6 +131,9 @@ fn to_error(error: tokio_postgres::Error) -> AppError {
     if db.code() == &SqlState::QUERY_CANCELED {
         return AppError::Cancelled;
     }
+    if db.code() == &SqlState::READ_ONLY_SQL_TRANSACTION {
+        return AppError::ReadOnly { message: db.message().to_owned() };
+    }
     // Class 28 and 3D: wrong password, unknown database. Class 57P: the server is going away.
     if ["28", "3D", "57P"].iter().any(|class| db.code().code().starts_with(class)) {
         return AppError::connection(db.message());

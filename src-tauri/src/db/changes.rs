@@ -36,10 +36,7 @@ pub async fn apply(conn: &mut Connection, statements: &[String]) -> AppResult<()
 fn statement(relation: &Relation, change: &RowChange, dialect: DatabaseType) -> AppResult<String> {
     let table = dialect.object(&relation.name);
     let known = |name: &str| {
-        relation
-            .column(name)
-            .map(|_| dialect.quote(name))
-            .ok_or_else(|| AppError::invalid(format!("Column \"{name}\" no longer exists")))
+        relation.column(name).ok_or_else(|| AppError::invalid(format!("Column \"{name}\" no longer exists")))
     };
     match change {
         RowChange::Insert { values } if values.is_empty() => Ok(match dialect {
@@ -47,15 +44,17 @@ fn statement(relation: &Relation, change: &RowChange, dialect: DatabaseType) -> 
             DatabaseType::MySQL => format!("insert into {table} () values ()"),
         }),
         RowChange::Insert { values } => {
-            let names = values.iter().map(|v| known(&v.column)).collect::<AppResult<Vec<_>>>()?;
-            let values: Vec<_> = values.iter().map(|v| dialect.cell(&v.value)).collect();
-            Ok(format!("insert into {table} ({}) values ({})", names.join(", "), values.join(", ")))
+            let columns = values.iter().map(|v| known(&v.column)).collect::<AppResult<Vec<_>>>()?;
+            let names: Vec<_> = columns.iter().map(|c| &c.name).collect();
+            let values: Vec<_> = values.iter().zip(&columns).map(|(v, c)| dialect.value(&v.value, c.kind)).collect();
+            Ok(format!("insert into {table} ({}) values ({})", dialect.quote_list(&names), values.join(", ")))
         }
         RowChange::Update { key, cells } => {
             let mut set = Vec::new();
             let mut unchanged = key_condition(relation, key, dialect)?;
             for cell in cells {
-                set.push(format!("{} = {}", known(&cell.column)?, dialect.cell(&cell.new)));
+                let column = known(&cell.column)?;
+                set.push(format!("{} = {}", dialect.quote(&column.name), dialect.value(&cell.new, column.kind)));
                 unchanged.push(dialect.same_text(&cell.column, &cell.old));
             }
             if set.is_empty() {
@@ -77,5 +76,9 @@ pub fn key_condition(relation: &Relation, key: &[String], dialect: DatabaseType)
         )));
     }
     let pairs = relation.row_key.iter().zip(key);
-    Ok(pairs.map(|(name, value)| format!("{} = {}", dialect.quote(name), dialect.literal(value))).collect())
+    Ok(pairs
+        .map(|(name, value)| {
+            format!("{} = {}", dialect.quote(name), dialect.value(&Some(value.clone()), relation.kind_of(name)))
+        })
+        .collect())
 }

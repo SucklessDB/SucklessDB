@@ -1,6 +1,8 @@
 /** Tells what a statement does from its first words. */
 
 const READS = /^(select|show|explain|describe|desc|values|table|set|use|with|begin|start|commit|rollback)\b/i;
+/** What can call a function. */
+const CALLS = /^(select|with|explain|values|table)\b/i;
 /** Where a statement that starts by reading can still hide a write. */
 const MAY_WRITE = /^(select|with|explain)\b/i;
 const WRITES = /\b(insert|update|delete|merge|create|alter|drop|truncate|replace|into)\b/i;
@@ -17,6 +19,11 @@ export function writes(sql: string): boolean {
     if (!bare) return false;
     if (!READS.test(bare)) return true;
     return MAY_WRITE.test(bare) && WRITES.test(bare.replace(LOCKS, ''));
+}
+
+/** Reads by the look of it, but a function it calls could write. */
+export function mayHideWrite(sql: string): boolean {
+    return !writes(sql) && CALLS.test(withoutLeadingComments(sql));
 }
 
 export function changesStructure(sql: string): boolean {

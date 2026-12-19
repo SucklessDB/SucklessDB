@@ -84,12 +84,13 @@
     </div>
     <sdb-confirm-sql
         action="Create table"
-        [statements]="statements()"
+        [statements]="preview.statements()"
+        [stale]="!preview.ready()"
         [dialect]="database().dialect"
         [confirmName]="database().confirmName()"
         [steal]="false"
         [busy]="busy()"
-        [error]="error()"
+        [error]="error() ?? preview.error()"
         (confirmed)="create()"
         (cancelled)="cancel()"
     />
