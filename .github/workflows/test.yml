@@ -1,0 +1,59 @@
+name: Test
+
+on:
+    pull_request:
+    push:
+        branches:
+            - main
+
+permissions:
+    contents: read
+
+concurrency:
+    group: test-${{ github.ref }}
+    cancel-in-progress: true
+
+env:
+    CARGO_TARGET_DIR: target
+
+jobs:
+    test:
+        name: Lint, build and test
+        runs-on: ubuntu-latest
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@v4
+            - uses: pnpm/action-setup@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version-file: package.json
+                  cache: pnpm
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  components: clippy, rustfmt
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  workspaces: src-tauri -> target
+            - name: Install system libraries
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libxdo-dev
+
+            - run: pnpm install --frozen-lockfile
+            - run: pnpm fe:lint
+            - run: pnpm fe:test --watch=false --browsers=ChromeHeadless
+            # The backend embeds the built frontend, so it does not compile without it.
+            - run: pnpm fe:build
+
+            - name: Check the backend
+              working-directory: src-tauri
+              run: |
+                  cargo fmt --check
+                  cargo clippy --all-targets --locked -- -D warnings
+            - name: Start databases
+              run: docker compose -f src-tauri/tests/compose.yaml up -d --wait
+            - name: Test the backend
+              working-directory: src-tauri
+              run: cargo test --locked -- --include-ignored
+            - name: Check that bindings are up to date
+              run: git diff --exit-code tauri-bindings
