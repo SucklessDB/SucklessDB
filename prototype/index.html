@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>SucklessDB prototype</title>
-<meta name="claude:search" content="Clickable prototype of a dark, keyboard-first desktop database client. Pick a connection, connect, browse tables, edit cells, switch between open databases, copy rows from one to another, run simple SQL and jump anywhere with a Cmd+K command palette. All data is made up. Similar to TablePlus or DBeaver with a Linear-style command bar.">
+<meta name="claude:search" content="Clickable prototype of a dark, keyboard-first desktop database client. Pick a connection, connect, browse tables, edit cells, switch between open databases, copy rows from one to another, run simple SQL, see why a query is slow and jump anywhere with a Cmd+K command palette. All data is made up. Similar to TablePlus or DBeaver with a Linear-style command bar.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@500&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
 <!-- Same versions as package.json. Layered so Tailwind utilities win over daisyUI, as in the app build. -->
@@ -327,7 +327,7 @@ function run(sql,D=db()){
 /* ---------- workspace ---------- */
 const edit=(t,id,col)=>S.edits.find(e=>e.k===S.conn&&e.t===t&&e.id===id&&e.col===col),mine=()=>S.edits.filter(e=>e.k===S.conn);
 function view(){
- const t=tab();V={cols:[],rows:[],total:0};if(!t||t.kind==='code'||t.kind==='new')return;
+ const t=tab();V={cols:[],rows:[],total:0};if(!t||t.plan||t.kind==='code'||t.kind==='new')return;
  if(t.kind==='query'){if(t.res)V=t.res;return}
  const t0=performance.now(),T=db()[t.name].view?db()[t.name].data:db()[t.name];let rows=T.rows;t.err=T.err||'';if(t.err)return;
  if(t.filter.trim())try{
@@ -401,8 +401,9 @@ function draw(){
 function drawGrid(){
  const t=tab(),g=$('grid');view();drawRuns();drawVw();
  if(!t)g.innerHTML=`<div class="grid h-full place-content-center justify-items-center gap-1.5 text-base-content/50"><p>Pick a ${noDb()?'database':'table'} on the left, or press ${M}K</p></div>`;
+ else if(t.plan)t.plan.err?g.innerHTML=`<div class="alert alert-error alert-soft m-3 font-mono text-[13px]">${esc(t.plan.err)}</div>`:drawPlan();
  else if(t.err)g.innerHTML=`<div class="alert alert-error alert-soft m-3 font-mono text-[13px]">${esc(t.err)}</div>`;
- else if(t.kind==='query'&&!t.res)g.innerHTML=`<div class="p-8 text-base-content/60">Press ${M}Enter to run the query.</div>`;
+ else if(t.kind==='query'&&!t.res)g.innerHTML=`<div class="p-8 text-base-content/60">Press ${M}Enter to run the query, or ${M}⇧E to see how it would be done.</div>`;
  else if(t.kind==='code'&&t.sql!=null)g.innerHTML='';
  else if(defOf(t))g.innerHTML=codeBox(defOf(t),links(t));
  else if(t.kind==='new')drawNew();
@@ -449,7 +450,7 @@ function cursor(){
  const d=tdAt(t.r,t.c);if(!d)return;d.classList.add('cur');d.parentNode.classList.add('on');d.scrollIntoView({block:'nearest',inline:'nearest'});
  if(d.offsetTop-32<g.scrollTop)g.scrollTop=d.offsetTop-32;
 }
-const isData=()=>{const t=tab();return t&&(t.kind==='query'?!!t.res:t.view==='data')&&!t.err&&V.rows.length>0};
+const isData=()=>{const t=tab();return t&&!t.plan&&(t.kind==='query'?!!t.res:t.view==='data')&&!t.err&&V.rows.length>0};
 function move(dr,dc){const t=tab();t.r=Math.max(0,Math.min(V.rows.length-1,t.r+dr));t.c=Math.max(0,Math.min(V.cols.length-1,t.c+dc));cursor();if(dr)drawInsp();stat()}
 /* A short name for a linked row, so an id means something */
 function peek(n,id){const T=db()[n],r=T&&!T.view&&T.rows.find(r=>r[0]===id);if(!r)return null;const i=['name','title','email','code','sku','path','status'].map(k=>T.cols.findIndex(c=>c.n===k)).find(i=>i>0);return i?String(r[i]??''):''}
@@ -487,10 +488,10 @@ function editCell(){
 function stat(){
  if(!S.conn)return;const t=tab(),a=document.activeElement,n=mine().length;
  const K=(k,l)=>`<span><kbd class="kbd kbd-sm">${k}</kbd> ${l}</span>`;
- const h=a===$('tlist')?K('↑↓','move')+K('Enter','open')+(t?K('→','to rows'):''):a===$('sql')?t?.kind==='code'?K(M+'S','save')+K('Tab','complete')+K('Esc','cancel'):K(M+'Enter','run')+(statements(t?.sql||'').length>1?K('⇧'+M+'Enter','run all'):'')+K('Tab','complete')+K('Esc','to results'):a===$('grid')&&t?.kind==='table'&&t.view==='structure'&&!isView(t)?K('Enter','edit')+K('N','new')+K('⌫','drop')+K('D','data'):a===$('grid')&&isData()&&t.kind==='table'?(isView(t)?'':K('Enter',t.insp?'edit fields':'edit'))+(V.cols[t.c]?.fk?K('O','open '+V.cols[t.c].fk):'')+K('Space',t.insp?'close detail':'row detail')+K('F','filter')+K('D',isView(t)?'definition':'structure'):defOf(t)?(links(t)[0]?K('O','open '+links(t)[0].n):'')+K('E','edit')+K('Y','copy')+(isView(t)?K('D','data'):''):a===$('grid')&&t?.kind==='table'?K('D',isView(t)?'definition':'structure')+K('?','shortcuts'):K('?','shortcuts');
- put('sl',(n?`<button class="btn btn-primary btn-xs" data-do="review">Review ${n} change${n>1?'s':''} ${M}S</button>`:'')+(t&&(t.kind==='table'||t.res)&&t.view!=='structure'?`<span>${t.a!=null&&V.rows.length?`${range()[1]-range()[0]+1} selected, `:''}${V.rows.length} of ${V.total} rows</span><span>${took(t.ms||0)}</span>`:''));put('sr',K(M+'K','commands')+h+K('⇧0','connections'));syncXp();
+ const h=a===$('tlist')?K('↑↓','move')+K('Enter','open')+(t?K('→','to rows'):''):a===$('sql')?t?.kind==='code'?K(M+'S','save')+K('Tab','complete')+K('Esc','cancel'):K(M+'Enter','run')+K(M+'⇧E','explain')+(statements(t?.sql||'').length>1?K('⇧'+M+'Enter','run all'):'')+K('Tab','complete')+K('Esc','to results'):a===$('grid')&&t?.plan?.steps?K('↑↓','move')+K('Enter',t.plan.open?'close':'details')+K('Y','copy original')+K('Esc','to the query'):a===$('grid')&&t?.kind==='table'&&t.view==='structure'&&!isView(t)?K('Enter','edit')+K('N','new')+K('⌫','drop')+K('D','data'):a===$('grid')&&isData()&&t.kind==='table'?(isView(t)?'':K('Enter',t.insp?'edit fields':'edit'))+(V.cols[t.c]?.fk?K('O','open '+V.cols[t.c].fk):'')+K('Space',t.insp?'close detail':'row detail')+K('F','filter')+K('D',isView(t)?'definition':'structure'):defOf(t)?(links(t)[0]?K('O','open '+links(t)[0].n):'')+K('E','edit')+K('Y','copy')+(isView(t)?K('D','data'):''):a===$('grid')&&t?.kind==='table'?K('D',isView(t)?'definition':'structure')+K('?','shortcuts'):K('?','shortcuts');
+ put('sl',(n?`<button class="btn btn-primary btn-xs" data-do="review">Review ${n} change${n>1?'s':''} ${M}S</button>`:'')+(t&&(t.kind==='table'||t.res)&&!t.plan&&t.view!=='structure'?`<span>${t.a!=null&&V.rows.length?`${range()[1]-range()[0]+1} selected, `:''}${V.rows.length} of ${V.total} rows</span><span>${took(t.ms||0)}</span>`:''));put('sr',K(M+'K','commands')+h+K('⇧0','connections'));syncXp();
 }
-function focusMain(){const t=tab();if(!S.conn)$('clist').focus();else if(t?.kind==='query'&&!t.res||t?.kind==='code'&&t.sql!=null)$('sql').focus();else if(t?.kind==='new')$('t-name')?.focus();else $('grid').focus()}
+function focusMain(){const t=tab();if(!S.conn)$('clist').focus();else if(t?.kind==='query'&&!t.res&&!t.plan||t?.kind==='code'&&t.sql!=null)$('sql').focus();else if(t?.kind==='new')$('t-name')?.focus();else $('grid').focus()}
 /* Reuses a tab unless asked for a fresh one. A filtered tab is never overwritten by a jump from elsewhere. */
 function openTable(n,filter,vw='data',fresh=false){
  const is=f=>S.tabs.findIndex(t=>t.kind==='table'&&t.name===n&&f(t));let i=-1;
@@ -797,15 +798,79 @@ const took=v=>v<.1?'<0.1 ms':v<10?v.toFixed(1)+' ms':v<1000?Math.round(v)+' ms':
 function runTab(all){
  const t=tab(),e=$('sql');if(t?.kind!=='query')return;if(document.activeElement===e)t.cur=[e.selectionStart,e.selectionEnd];const l=statements(t.sql),[x,y]=t.cur||[t.sql.length,t.sql.length];if(!l.length)return toast('Write a query first');
  const go=all===true?l:x!==y&&statements(t.sql.slice(x,y)).length?statements(t.sql.slice(x,y)):[atCursor(l,x)];
- t.runs=[];t.of=go.length;
+ t.runs=[];t.of=go.length;delete t.plan;
  for(const s of go){const r={text:s.text},t0=performance.now();try{r.res=run(s.text)}catch(e){r.err=e.message}r.ms=performance.now()-t0;t.runs.push(r);if(r.err)break}
  pickRun(t.runs.at(-1).err?t.runs.length-1:0);if(t.res&&l.length===1)$('grid').focus();
 }
 function pickRun(i){const t=tab(),r=t.runs?.[i];if(!r)return;Object.assign(t,{ri:i,res:r.res||null,err:r.err||'',ms:r.ms,r:0,c:0,a:null,w:null});drawGrid();$('runs').querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'})}
 function drawRuns(){
- const t=tab(),l=t?.kind==='query'&&t.of>1?t.runs:[];$('runs').hidden=!l.length;
+ const t=tab(),l=t?.kind==='query'&&!t.plan&&t.of>1?t.runs:[];$('runs').hidden=!l.length;
  put('runs',l.map((r,i)=>`<button class="flex items-center gap-2 flex-none px-3 h-8 border-r border-base-content/10 text-[13px] hover:bg-base-300 aria-pressed:bg-base-100 aria-pressed:shadow-[inset_0_2px_var(--color-primary)] ${r.err?'text-error':''}" data-r="${i}" aria-pressed="${i===t.ri}" tabindex="-1" title="${esc(r.text)}"><span class="text-base-content/50">${i+1}</span><span class="font-mono truncate max-w-52">${esc(r.text.replace(/--.*/g,'').replace(/\s+/g,' ').trim())}</span><span class="text-base-content/60">${r.err?'failed':r.res.total+' rows'}, ${took(r.ms)}</span></button>`).join('')+(l.length&&l.length<t.of?`<span class="flex items-center px-3 flex-none text-[13px] text-error">Stopped at query ${l.length} of ${t.of}</span>`:''));
 }
+
+/* ---------- plan: what the database does to answer a query ---------- */
+/* The demo has few rows, so the plan pretends the tables are as big as real ones */
+const BIG={orders:1200000,order_items:3400000,payments:1100000,users:48000,sessions:210000,products:320,coupons:40,events:5200000,enrollments:90000,lessons:2400,students:21000};
+const sizeOf=n=>BIG[n]||db()[n].rows.length,nf=n=>Math.round(n).toLocaleString('en-US');
+/* Reading a whole table is only a problem when it is big and most of it is thrown away */
+const WASTE=.1,MANY=10000;
+function condsOf(str,T){return(str||'').split(/\s+and\s+/i).filter(x=>x.trim()).map(x=>{
+ const m=x.trim().match(/^(?:\w+\.)?(\w+)\s*(>=|<=|<>|!=|=|>|<|\bi?like\b|\bis\b)/i),c=m&&T.cols.find(c=>c.n===m[1].toLowerCase());
+ if(!m||!c)throw Error(`Cannot read condition "${x.trim()}"`);const eq=m[2]==='=';
+ return{c:c.n,eq,text:x.trim(),part:eq?(c.n==='id'?0:c.fk?1/sizeOf(c.fk):/status|plan|level/.test(c.n)?.25:.02):/like/i.test(m[2])?.0004:.03}})}
+function scan(n,str){
+ const T=db()[n];if(!T||T.view)throw Error(`Table "${n}" does not exist`);
+ const cs=condsOf(str,T),size=sizeOf(n),out=Math.max(cs.length?1:0,Math.round(cs.reduce((a,c)=>a*c.part,size))),pk=cs.find(c=>c.eq&&c.c==='id'),ix=pk?{n:n+'_pkey',c:['id']}:T.idx.find(i=>cs.some(c=>c.eq&&c.c===i.c[0]));
+ if(!ix)return{op:'Full scan',on:n,filter:cs.map(c=>c.text).join(' and '),read:size,rows:out,ms:size*.0015,bad:size>=MANY&&out/size<WASTE};
+ const by=cs.filter(c=>ix.c.includes(c.c)),rest=cs.filter(c=>!by.includes(c)),read=Math.max(1,by.reduce((a,c)=>a*c.part,size));
+ return{op:'Index',on:ix.n,cond:by.map(c=>c.text).join(' and '),filter:rest.map(c=>c.text).join(' and '),read,rows:out,ms:.04+read*.004};
+}
+function planOf(sql){
+ const q=sql.replace(/--.*/g,'').replace(/\s+/g,' ').replace(/;\s*$/,'').trim(),w=q.match(/^(?:update (\w+) set .+?|delete from (\w+))(?: where (.+))?$/i);
+ if(w){const n=(w[1]||w[2]).toLowerCase(),x=scan(n,w[3]);return{write:true,steps:[{op:w[1]?'Update':'Delete',on:n,rows:x.rows,ms:0,d:0},{...x,d:1}]}}
+ if(/^insert /i.test(q))return{write:true,steps:[{op:'Insert',on:q.split(' ')[2],rows:1,ms:0,d:0}]};
+ const m=q.match(/^select .+? from (\w+)(?: (?!(?:where|join|left|group|order|limit)\b)(\w+))?(?: (?:left )?join (\w+)(?: (?!on\b)(\w+))? on (\w+)\.(\w+) = (\w+)\.(\w+))?(?: where (.+?))?(?: group by (.+?))?(?: order by (.+?))?(?: limit (\d+))?$/i);
+ if(!m)throw Error('Cannot explain this query. The prototype knows SELECT from one table or a join of two, UPDATE and DELETE.');
+ const a=scan(m[1].toLowerCase(),m[9]),up=[];let rows=a.rows,kids=[a];
+ if(m[12])up.push({op:'Limit',on:m[12],rows:0,ms:.01});
+ if(m[11])up.push({op:'Sort',on:'by '+m[11],rows:0,ms:0});
+ if(m[10])up.push({op:'Group',on:'by '+m[10],rows:0,ms:0});
+ if(m[3]){
+  const n=m[3].toLowerCase(),T=db()[n];if(!T)throw Error(`Table "${n}" does not exist`);
+  const col=(m[5]===(m[4]||m[3])?m[6]:m[8]).toLowerCase(),ix=col==='id'?n+'_pkey':T.idx.find(i=>i.c[0]===col)?.n,per=col==='id'?1:Math.max(1,sizeOf(n)/sizeOf(a.table||m[1].toLowerCase())),on=`${m[5]}.${m[6]} = ${m[7]}.${m[8]}`;
+  kids=[a,ix?{op:'Index',on:ix,cond:on,read:per,rows:per,loops:a.rows,ms:a.rows*.006}:{op:'Full scan',on:n,filter:'',read:sizeOf(n),rows:sizeOf(n),ms:sizeOf(n)*.0015,bad:false}];
+  rows=a.rows*per;up.push({op:'Join',on:'where '+on,rows,ms:rows*.0004});
+ }
+ for(const u of[...up].reverse()){if(u.op==='Group')rows=Math.min(rows,5);if(u.op==='Limit')rows=Math.min(rows,+u.on);if(u.op==='Sort')u.ms=rows*.0006;if(u.op==='Group')u.ms=a.rows*.0003;u.rows=rows}
+ return{steps:[...up.map((u,d)=>({...u,d})),...kids.map(x=>({...x,d:up.length}))]};
+}
+function explain(){
+ const t=tab(),e=$('sql');if(t?.kind!=='query')return toast('Open a query to explain it');if(document.activeElement===e)t.cur=[e.selectionStart,e.selectionEnd];
+ const l=statements(t.sql),[x,y]=t.cur||[t.sql.length,t.sql.length];if(!l.length)return toast('Write a query first');
+ const text=(x!==y&&statements(t.sql.slice(x,y))[0]||atCursor(l,x)).text,again=t.plan?.text===text&&!t.plan.err;let p;
+ try{p=planOf(text)}catch(e){p={err:e.message}}
+ const total=p.steps?.reduce((a,s)=>a+s.ms,0);
+ t.plan={...p,text,total,real:!p.write&&(!conn().prod||again),at:Math.max(0,p.steps?.findIndex(s=>s.bad)??0),open:false};
+ drawGrid();if(!p.err)$('grid').focus();
+}
+const raw=p=>p.steps.map(s=>`${'  '.repeat(s.d)}${s.d?'->  ':''}${s.op==='Full scan'?(my()?'Table scan on ':'Seq Scan on '):s.op==='Index'?'Index Scan using ':s.op+' '}${s.on}  (rows=${Math.round(s.rows)})${p.real?` (actual time=${s.ms.toFixed(3)} rows=${Math.round(s.rows)} loops=${Math.round(s.loops||1)})`:''}${s.cond?`\n${'  '.repeat(s.d+2)}Index Cond: (${s.cond})`:''}${s.filter?`\n${'  '.repeat(s.d+2)}Filter: (${s.filter})`:''}`).join('\n');
+function verdict(p){
+ const b=p.steps.filter(s=>s.bad).sort((a,b)=>b.read-a.read)[0],f=p.steps.find(s=>s.op==='Full scan');
+ if(b)return[`Reads all ${nf(b.read)} rows of ${b.on} to keep ${nf(b.rows)}`,true];
+ if(f)return[f.read<MANY?`No problem here. ${f.on} is small, so reading all of it is fine`:`No problem here. The query needs most of ${f.on} anyway`];
+ return['No problem here. Every table is read through an index'];
+}
+function drawPlan(){
+ const t=tab(),p=t.plan,[say,bad]=verdict(p),cols=p.real?'grid-cols-[minmax(0,1fr)_7rem_10rem]':'grid-cols-[minmax(0,1fr)_9rem]';
+ const note=p.real?'':p.write?'Estimate only. Queries that write are never run here.':`Estimate only, as this is production. ${M}⇧E again runs the query and measures it.`;
+ const more=s=>[['Rows read',nf(s.read??s.rows)],['Rows kept',nf(s.rows)],s.loops&&['Repeated',nf(s.loops)+' times'],p.real&&['Expected rows',nf(s.rows*(s.bad?.6:1))],s.cond&&['Found by',s.cond],s.filter&&['Filter',s.filter]].filter(Boolean).map(([a,b])=>`<dt class="text-base-content/50">${a}</dt><dd class="font-mono">${esc(b)}</dd>`).join('');
+ $('grid').innerHTML=`<div class="flex items-baseline gap-4 px-4 pt-4 pb-3">${p.real?`<span class="text-lg font-medium tabular-nums">${took(p.total)}</span>`:''}<p class="${bad?'text-warning':''}">${esc(say)}</p></div>${note?`<p class="px-4 pb-3 -mt-1.5 text-[13px] text-base-content/60">${note}</p>`:''}
+ <div class="grid ${cols} h-8 items-center px-4 text-[13px] text-base-content/50 border-y border-base-content/10"><span>Step</span><span class="text-right">${p.real?'Rows':'Expected rows'}</span>${p.real?'<span class="text-right">Own time</span>':''}</div>
+ <div role="listbox" aria-label="Plan">${p.steps.map((s,i)=>`<div role="option" data-plan="${i}" aria-selected="${i===p.at}" class="border-b border-base-content/5 not-aria-selected:hover:bg-base-200 aria-selected:bg-base-200 group-focus/g:aria-selected:bg-primary/15"><div class="grid ${cols} items-center px-4 py-1.5 min-h-[var(--row)]"><div class="min-w-0" style="padding-left:${s.d*18}px"><span class="${s.bad?'text-warning font-medium':''}">${s.op}</span> <span class="ml-1 font-mono text-[13px] text-base-content/70">${esc(s.on)}</span>${s.filter&&!(p.open&&i===p.at)?`<div class="truncate font-mono text-[13px] text-base-content/50">filter: ${esc(s.filter)}</div>`:''}</div><span class="text-right font-mono text-[13px]">${nf(s.rows*(s.loops||1))}</span>${p.real?`<span class="flex items-center justify-end gap-3 font-mono text-[13px]"><span class="h-1 w-14 rounded-full bg-base-content/10"><span class="block h-1 rounded-full ${s.bad?'bg-warning':'bg-base-content/40'}" style="width:${Math.max(2,s.ms/p.total*100)}%"></span></span><span class="w-16 text-right">${took(s.ms)}</span></span>`:''}</div>${p.open&&i===p.at?`<dl class="grid grid-cols-[8rem_minmax(0,1fr)] gap-y-1 pb-3 text-[13px] select-text" style="padding-left:${16+s.d*18}px">${more(s)}</dl>`:''}</div>`).join('')}</div>`;
+ $('grid').querySelector('[aria-selected=true]').scrollIntoView({block:'nearest'});
+}
+/* Only here to try the plan out */
+const EXAMPLES=[['slow, a whole table is read',`select *\nfrom orders\nwhere currency = 'USD' and total > 900\norder by created_at desc\nlimit 50`],['fast, an index is used','select *\nfrom orders\nwhere user_id = 42\norder by created_at desc'],['small table, reading it whole is fine','select *\nfrom products\nwhere stock < 10'],['join with one slow side','select o.id, o.status, i.quantity\nfrom order_items i\njoin orders o on o.id = i.order_id\nwhere i.product_id = 7\norder by o.created_at desc'],['write, only an estimate',`delete from orders\nwhere status = 'pending' and total < 5`]];
 
 /* ---------- export: a panel above the rows, so filtering and selecting still work while it is open ---------- */
 let dl=null,xp=null;window.claude?.use?.('downloads').then(d=>dl=d,()=>{});
@@ -965,10 +1030,11 @@ function items(){
   }
   if(def){links(t).forEach((y,i)=>add('Open '+y.n,y.k[0].toUpperCase()+y.k.slice(1),()=>goLink(y),'',i?'':'O'));add('Edit definition',here,editCode,'change alter source','E');add('Copy definition',here,()=>clip(defOf(tab())),'clipboard sql source','Y')}
   if(t?.kind==='code'&&t.sql!=null)add('Save '+t.ck,here,saveCode,'create apply',M+'S');
-  if(t?.kind==='query'){add('Run query',here,()=>runTab(),'execute current statement selection',M+'Enter');if(statements(t.sql).length>1)add('Run whole script',here,()=>runTab(true),'execute all queries','⇧'+M+'Enter')}
+  if(t?.kind==='query'){add('Run query',here,()=>runTab(),'execute current statement selection',M+'Enter');add('Explain query',here,explain,'plan slow scan index analyze performance',M+'⇧E');if(statements(t.sql).length>1)add('Run whole script',here,()=>runTab(true),'execute all queries','⇧'+M+'Enter')}
   if(t&&V.cols.length&&!t.err)add('Export to CSV or SQL',here,exportRows,'download save dump',M+'E');
   hide(()=>{if(tbl||def){const k=t.kind==='code'?t.ck:vw?'view':'table';add(`Drop ${k} ${t.name}`,'',()=>dropObj(k,t.name),'remove delete smazat','')}});
   g='Commands';
+  if(conn().kind==='shop')for(const[n,x]of EXAMPLES)add('Example plan: '+n,'',()=>{openQuery(x);explain()},'explain slow');
   if(mine().length)add('Review changes','',review,'save commit',M+'S');
   add('New query','',()=>openQuery(),'sql editor','Q');add('New table','',()=>newObj('table'),'create add');
   hide(()=>{
@@ -1024,6 +1090,7 @@ document.addEventListener('click',e=>{
  if(x=g('[data-to]'))return goTo(x.dataset.to,x.dataset.f);
  if(x=g('[data-new]'))return newObj(x.dataset.new);
  if(x=g('[data-r]')){pickRun(+x.dataset.r);return $('grid').focus()}
+ if(x=g('[data-plan]')){const p=tab().plan,i=+x.dataset.plan;p.open=i!==p.at||!p.open;p.at=i;drawPlan();return stat()}
  if(x=g('[data-rm]'))return rmCol(+x.dataset.rm);
  if(x=g('[data-do]'))return ACT[x.dataset.do]();
  if(x=g('[data-p]'))return choose(+x.dataset.p,e.metaKey||e.ctrlKey);
@@ -1089,6 +1156,7 @@ document.addEventListener('keydown',e=>{
   }
   return;
  }
+ if(mod&&e.shiftKey&&k==='e'&&S.conn){ok();return explain()}
  if(mod&&k==='e'&&S.conn){ok();return exportRows()}
  if(mod&&(k==='s'||k==='Enter')&&S.conn&&tab()?.kind==='code'&&tab().sql!=null&&a!==$('tlist')){ok();return saveCode()}
  if(mod&&k==='s'){ok();if(S.conn){a?.blur?.();setTimeout(review)}return}
@@ -1134,6 +1202,9 @@ document.addEventListener('keydown',e=>{
   if(k==='n')return newRow();if(k==='Backspace'||k==='Delete')return dropRow();if(k==='y')return clip(ddlOf(t.name));
   if(k==='o')return r.c?.fk?openTable(r.c.fk):r.k==='trigger'&&r.n?openCode('trigger',r.n):toast('Nothing linked here');
   return openRow();
+ }else if(a===$('grid')&&t?.plan?.steps&&(mv||['Enter',' ','y','Escape'].includes(k))){
+  ok();const p=t.plan;if(k==='y')return clip(raw(p));if(k==='Escape'||mv?.[0]===-1&&!p.at)return $('sql').focus();if(mv?.[1])return mv[1]<0&&$('tlist').focus();
+  if(mv){p.at=Math.max(0,Math.min(p.steps.length-1,p.at+mv[0]));p.open=false}else p.open=!p.open;drawPlan();return stat();
  }else if(mv){
   ok();if(t?.kind==='query'&&e.shiftKey&&Math.abs(mv[1])===1&&t.runs?.length>1)return pickRun(Math.max(0,Math.min(t.runs.length-1,t.ri+mv[1])));if(!isData()){if(mv[1]<0)$('tlist').focus();else $('grid').scrollTop+=mv[0]*21;return}
   if(k==='ArrowLeft'&&!t.c)return $('tlist').focus();

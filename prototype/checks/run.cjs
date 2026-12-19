@@ -17,6 +17,6 @@ const run = name =>
         });
     });
 
-Promise.all(['core', 'schema', 'databases'].map(run)).then(codes => {
+Promise.all(['core', 'schema', 'databases', 'plan'].map(run)).then(codes => {
     process.exitCode = codes.some(Boolean) ? 1 : 0;
 });
