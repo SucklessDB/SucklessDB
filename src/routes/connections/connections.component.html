@@ -16,7 +16,7 @@
 <div class="flex min-h-0 flex-1 flex-col overflow-auto p-2">
     <div
         #list
-        class="group flex-none outline-none"
+        class="roomy group flex-none outline-none"
         tabindex="0"
         role="listbox"
         aria-label="Connections"
@@ -101,8 +101,8 @@
                                 <span class="text-warning">You will lose {{ unsaved }}.</span>
                             }
                         </p>
-                        <button class="btn btn-error btn-sm" sdbAutofocus>Delete connection</button>
-                        <button type="button" class="btn btn-ghost btn-sm" (click)="fold()">Cancel</button>
+                        <button class="btn btn-error" sdbAutofocus>Delete connection</button>
+                        <button type="button" class="btn btn-ghost" (click)="fold()">Cancel</button>
                         @if (formError(); as error) {
                             <p class="w-full text-error" role="alert">{{ error }}</p>
                         }
@@ -111,8 +111,8 @@
                 @if (attempt && failure(attempt); as message) {
                     <div class="flex flex-wrap items-center gap-2 py-2 pl-12" role="alert">
                         <p class="mr-2 max-w-2xl whitespace-pre-line text-error">{{ message }}</p>
-                        <button type="button" class="btn btn-sm" (click)="connector.connect(connection)">Try again</button>
-                        <button type="button" class="btn btn-ghost btn-sm" (click)="unroll('form')">Edit</button>
+                        <button type="button" class="btn" (click)="connector.connect(connection)">Try again</button>
+                        <button type="button" class="btn btn-ghost" (click)="unroll('form')">Edit</button>
                     </div>
                 }
                 @if (attempt && unknownHost(attempt); as host) {
@@ -120,10 +120,10 @@
                         <p>First time connecting to the SSH host {{ host.host }}:{{ host.port }}. Check that this is its fingerprint:</p>
                         <code class="rounded-field bg-base-200 px-2 py-1 select-text">{{ host.fingerprint }}</code>
                         <div class="flex gap-2">
-                            <button type="button" class="btn btn-primary btn-sm" (click)="connector.connect(connection, host.fingerprint)">
+                            <button type="button" class="btn btn-primary" (click)="connector.connect(connection, host.fingerprint)">
                                 Trust and connect
                             </button>
-                            <button type="button" class="btn btn-ghost btn-sm" (click)="fold()">Cancel</button>
+                            <button type="button" class="btn btn-ghost" (click)="fold()">Cancel</button>
                         </div>
                     </div>
                 }

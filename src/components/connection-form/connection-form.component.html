@@ -1,6 +1,6 @@
 <form
     #root
-    class="grid grid-cols-[repeat(2,minmax(0,30rem))] gap-x-12 gap-y-3 pt-2 pr-5 pb-4 pl-12 text-[13px] [--font-size:13px]"
+    class="grid grid-cols-2 gap-x-12 gap-y-5 pt-2 pr-3 pb-4 pl-12"
     autocomplete="off"
     aria-label="Connection"
     [formGroup]="form"
@@ -9,108 +9,106 @@
     <div class="form-rows">
         <span>Type</span>
         <sdb-segmented
-            class="py-1"
             label="Type"
+            stretch
             [options]="databaseTypes"
             [value]="dbType()"
             (valueChange)="form.controls.dbType.setValue($event)"
         />
 
         <span>Name</span>
-        <text-input formControlName="name" label="Name" hideLabel size="sm" autofocusInput />
+        <text-input formControlName="name" label="Name" hideLabel autofocusInput />
 
         <span>Server</span>
-        <div class="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
-            <text-input formControlName="host" label="Host" hideLabel size="sm" placeholder="Host" />
-            <text-input formControlName="port" label="Port" hideLabel size="sm" type="number" placeholder="Port" />
+        <div class="grid grid-cols-[minmax(0,1fr)_7rem] gap-2.5">
+            <text-input formControlName="host" label="Host" hideLabel placeholder="Host" />
+            <text-input formControlName="port" label="Port" hideLabel type="number" placeholder="Port" />
         </div>
 
         <span>Login</span>
-        <div class="grid grid-cols-2 gap-2">
-            <text-input formControlName="username" label="User" hideLabel size="sm" placeholder="User" />
+        <div class="grid grid-cols-2 gap-2.5">
+            <text-input formControlName="username" label="User" hideLabel placeholder="User" />
             <text-input
                 formControlName="password"
                 label="Password"
                 hideLabel
-                size="sm"
+               
                 type="password"
                 [placeholder]="secretPlaceholder('Password')"
             />
         </div>
 
         <span>Database</span>
-        <text-input formControlName="databaseName" label="Database" hideLabel size="sm" placeholder="Empty shows all of them" />
+        <text-input formControlName="databaseName" label="Database" hideLabel placeholder="Empty shows all of them" />
 
     </div>
 
     <div class="form-rows">
         <ng-container formGroupName="tls">
             <span>Encryption</span>
-            <select-input formControlName="mode" label="Encryption" hideLabel size="sm" [options]="tlsModes" />
+            <select-input formControlName="mode" label="Encryption" hideLabel [options]="tlsModes" />
             @if (verifiesTls()) {
                 <span>CA certificate</span>
-                <text-input formControlName="caFile" label="CA certificate" hideLabel size="sm" placeholder="Only if it is not a public one">
-                    <button rightPart type="button" class="btn btn-sm" (click)="pickFile('ca')">Choose</button>
+                <text-input formControlName="caFile" label="CA certificate" hideLabel placeholder="Only if it is not a public one">
+                    <button rightPart type="button" class="btn" (click)="pickFile('ca')">Choose</button>
                 </text-input>
             }
         </ng-container>
 
         <span>Production</span>
-        <label class="flex cursor-pointer items-center gap-3 py-1.5">
-            <input type="checkbox" class="toggle toggle-sm toggle-error" aria-label="Production" formControlName="isProduction" />
-            <span class="text-base-content/40">Asks for the database name before every write</span>
+        <label class="flex h-[38px] cursor-pointer items-center justify-between gap-4">
+            <span class="truncate text-base-content/40">Confirm every write</span>
+            <input type="checkbox" class="toggle toggle-error" aria-label="Production" formControlName="isProduction" />
         </label>
 
         <span>SSH tunnel</span>
-        <label class="flex cursor-pointer items-center gap-3 py-1.5">
-            <input type="checkbox" class="toggle toggle-sm toggle-primary" aria-label="SSH tunnel" formControlName="useSsh" />
-            <span class="text-base-content/40">Reaches the server through another computer</span>
+        <label class="flex h-[38px] cursor-pointer items-center justify-between gap-4">
+            <span class="truncate text-base-content/40">Go through another server</span>
+            <input type="checkbox" class="toggle toggle-primary" aria-label="SSH tunnel" formControlName="useSsh" />
         </label>
 
         @if (useSsh()) {
             <ng-container formGroupName="ssh">
                 <span>SSH server</span>
-                <div class="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
-                    <text-input formControlName="host" label="SSH host" hideLabel size="sm" placeholder="Host" />
-                    <text-input formControlName="port" label="SSH port" hideLabel size="sm" type="number" placeholder="Port" />
+                <div class="grid grid-cols-[minmax(0,1fr)_7rem] gap-2.5">
+                    <text-input formControlName="host" label="SSH host" hideLabel placeholder="Host" />
+                    <text-input formControlName="port" label="SSH port" hideLabel type="number" placeholder="Port" />
                 </div>
                 <span>SSH login</span>
-                <div class="grid grid-cols-2 gap-2">
-                    <text-input formControlName="username" label="SSH user" hideLabel size="sm" placeholder="User" />
+                <div class="grid grid-cols-2 gap-2.5">
+                    <text-input formControlName="username" label="SSH user" hideLabel placeholder="User" />
                     <text-input
                         formControlName="password"
                         label="SSH password"
                         hideLabel
-                        size="sm"
+                       
                         type="password"
                         [placeholder]="secretPlaceholder('Password')"
                     />
                 </div>
                 <span>Private key</span>
-                <div class="grid grid-cols-2 gap-2">
-                    <text-input formControlName="keyFile" label="Private key" hideLabel size="sm" placeholder="SSH agent">
-                        <button rightPart type="button" class="btn btn-sm" (click)="pickFile('key')">Choose</button>
-                    </text-input>
-                    <text-input
-                        formControlName="passphrase"
-                        label="Key passphrase"
-                        hideLabel
-                        size="sm"
-                        type="password"
-                        [placeholder]="secretPlaceholder('Passphrase')"
-                    />
-                </div>
+                <text-input formControlName="keyFile" label="Private key" hideLabel placeholder="Empty uses the SSH agent">
+                    <button rightPart type="button" class="btn" (click)="pickFile('key')">Choose</button>
+                </text-input>
+                <span>Passphrase</span>
+                <text-input
+                    formControlName="passphrase"
+                    label="Key passphrase"
+                    hideLabel
+                    type="password"
+                    [placeholder]="connection() ? 'Passphrase unchanged' : 'If the key has one'"
+                />
             </ng-container>
         }
     </div>
 
-    <div class="col-span-2 flex min-h-8 items-center gap-2">
-        <button type="button" class="btn btn-primary btn-sm" (click)="submit(true)">
+    <div class="col-span-2 flex items-center gap-2.5">
+        <button type="button" class="btn btn-primary" (click)="submit(true)">
             Connect <kbd class="kbd kbd-xs text-base-content">{{ 'mod+Enter' | keys }}</kbd>
         </button>
-        <button type="submit" class="btn btn-sm">Save</button>
-        <button type="button" class="btn btn-sm" (click)="runTest()">Test</button>
-        <button type="button" class="btn btn-ghost btn-sm" (click)="cancelled.emit()">Cancel <kbd class="kbd kbd-xs">Esc</kbd></button>
+        <button type="submit" class="btn">Save</button>
+        <button type="button" class="btn" (click)="runTest()">Test</button>
+        <button type="button" class="btn btn-ghost" (click)="cancelled.emit()">Cancel <kbd class="kbd kbd-xs">Esc</kbd></button>
         <div class="min-w-0 flex-1 px-2">
             @if (error(); as error) {
                 <p class="text-error" role="alert">{{ error }}</p>
@@ -128,12 +126,10 @@
                         {{ test.message }}
                     }
                 </p>
-            } @else if (!connection()) {
-                <p class="truncate text-base-content/40">or paste postgres://user@host/database</p>
             }
         </div>
         @if (connection()) {
-            <button type="button" class="btn btn-ghost btn-sm text-error" (click)="deleted.emit()">Delete</button>
+            <button type="button" class="btn text-error" (click)="deleted.emit()">Delete</button>
         }
     </div>
 </form>

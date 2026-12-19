@@ -83,11 +83,11 @@
     }
 
     .form-rows {
-        @apply grid grid-cols-[6rem_minmax(0,1fr)] content-start items-baseline gap-x-4;
+        @apply grid grid-cols-[7rem_minmax(0,1fr)] content-start gap-x-4 gap-y-2.5;
     }
 
     .form-rows > span {
-        @apply text-base-content/60;
+        @apply leading-[38px] text-base-content/60;
     }
 
     .new-column {
@@ -114,12 +114,38 @@
     font-weight: 400;
 }
 
+/* Larger text and fields without outlines, where a form is the main thing on screen. */
+.roomy {
+    font-size: 14px;
+
+    .fieldset {
+        padding: 0;
+    }
+
+    .fieldset-label {
+        font-size: 13px;
+    }
+
+    :is(.input, .select, .btn) {
+        height: 38px;
+        font-size: 14px;
+    }
+
+    .btn {
+        font-weight: 500;
+    }
+
+    :is(.input, .select):not(.input-error, .select-error) {
+        border-color: transparent;
+    }
+}
+
 ::-webkit-inner-spin-button {
     appearance: none;
 }
 
 :is(.input, .select, .textarea):is(:focus, :focus-within) {
-    border-color: var(--color-primary);
+    border-color: var(--color-primary) !important;
     outline: 1px solid var(--color-primary);
     outline-offset: -1px;
 }
