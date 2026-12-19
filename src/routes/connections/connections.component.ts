@@ -142,6 +142,8 @@ export class ConnectionsComponent {
     }
 
     protected onKeydown(event: KeyboardEvent) {
+        // The form inside of the list has its own keys.
+        if (event.target !== event.currentTarget) return;
         const direction = this.commands.direction(event);
         if (direction?.rows) this.move(direction.rows);
         else if (event.key === 'Enter') this.activate(this.selectedId());

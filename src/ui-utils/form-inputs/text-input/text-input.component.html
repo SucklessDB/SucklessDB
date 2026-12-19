@@ -1,5 +1,5 @@
 <fieldset class="fieldset w-full">
-    @if(label(); as label) {
+    @if(visibleLabel(); as label) {
     <legend class="fieldset-legend">
         {{ label }}
         @if(!hideRequiredAsterisk() && isRequired) {

@@ -26,6 +26,7 @@ import { call, isKind, messageOf } from '@/services/backend';
 import { SelectInputComponent, TextInputComponent } from '@/ui-utils/form-inputs';
 import type { OptionDefinition } from '@/ui-utils/form-inputs/select-input/select-input.component';
 import { KeysPipe } from '@/ui-utils/keys/keys.pipe';
+import { type Segment, SegmentedComponent } from '@/ui-utils/segmented/segmented.component';
 
 export interface ConnectionDraft {
     config: ConnectionConfig;
@@ -36,7 +37,7 @@ export interface ConnectionDraft {
 
 type TestState = { state: 'running' } | { state: 'ok' | 'failed'; message: string };
 
-const DATABASE_TYPES: OptionDefinition[] = [
+const DATABASE_TYPES: Segment<DatabaseType>[] = [
     { value: 'PostgreSQL', label: 'PostgreSQL' },
     { value: 'MySQL', label: 'MySQL' },
 ];
@@ -51,7 +52,7 @@ const PORT = [Validators.required, Validators.min(1), Validators.max(65535)];
 @Component({
     selector: 'connection-form',
     templateUrl: './connection-form.component.html',
-    imports: [ReactiveFormsModule, SelectInputComponent, TextInputComponent, KeysPipe],
+    imports: [KeysPipe, ReactiveFormsModule, SegmentedComponent, SelectInputComponent, TextInputComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
     host: { class: 'block', '(keydown)': 'onKeydown($event)', '(paste)': 'onPaste($event)' },
 })
@@ -69,7 +70,6 @@ export class ConnectionFormComponent implements OnInit {
     protected readonly databaseTypes = DATABASE_TYPES;
     protected readonly tlsModes = TLS_MODES;
     protected readonly test = signal<TestState | undefined>(undefined);
-    protected readonly secretPlaceholder = computed(() => (this.connection() ? 'Unchanged' : ''));
 
     protected readonly form = this.formBuilder.nonNullable.group({
         name: ['', Validators.required],
@@ -93,6 +93,7 @@ export class ConnectionFormComponent implements OnInit {
     });
 
     private readonly values = toSignal(this.form.valueChanges, { initialValue: this.form.value });
+    protected readonly dbType = computed(() => this.values().dbType ?? 'PostgreSQL');
     protected readonly useSsh = computed(() => this.values().useSsh ?? false);
     protected readonly verifiesTls = computed(() => this.values().tls?.mode === 'verify');
 
@@ -117,6 +118,11 @@ export class ConnectionFormComponent implements OnInit {
             useSsh: !!ssh,
             ssh: { ...ssh, keyFile: ssh?.keyFile ?? '' },
         });
+    }
+
+    /** A stored secret is never shown, so this tells that leaving the field empty keeps it. */
+    protected secretPlaceholder(name: string): string {
+        return this.connection() ? `${name} unchanged` : name;
     }
 
     protected submit(connect: boolean) {

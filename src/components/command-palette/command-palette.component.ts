@@ -96,6 +96,10 @@ export class CommandPaletteComponent {
         item.command.run({ newTab });
     }
 
+    protected onBackdropClick(event: MouseEvent) {
+        if (event.target === event.currentTarget) this.dialog().nativeElement.close();
+    }
+
     protected closed() {
         this.service.paletteOpen.set(false);
         this.type('');

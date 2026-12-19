@@ -1,4 +1,4 @@
-<dialog #dialog class="modal" aria-label="Commands" (close)="closed()" (click)="$event.target === dialog && dialog.close()">
+<dialog #dialog class="modal" aria-label="Commands" (close)="closed()" (click)="onBackdropClick($event)">
     @if (service.paletteOpen()) {
         <div class="modal-box mt-[12vh] flex max-h-[70vh] max-w-2xl flex-col self-start overflow-hidden border border-base-content/15 p-0">
             <input

@@ -201,6 +201,10 @@ fn to_error(error: mysql_async::Error) -> AppError {
         mysql_async::Error::Io(mysql_async::IoError::Io(e)) if e.kind() == std::io::ErrorKind::TimedOut => {
             AppError::connection("The server did not answer in time")
         }
+        // MySQL 8 hides that a user does not exist behind a login method picked at random.
+        mysql_async::Error::Driver(mysql_async::DriverError::UnknownAuthPlugin { name }) => {
+            AppError::connection(format!("Check the user name. The server asked for {name}, which is not supported"))
+        }
         other => AppError::connection(other.to_string()),
     }
 }

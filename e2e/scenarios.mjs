@@ -63,6 +63,12 @@ export function scenarios(dbType, port) {
         await page.getByRole('tab', { name, selected: true }).waitFor();
         await grid().waitFor();
     };
+    /** Key by key, unlike `fill`, so it also notices when something swallows the keys. */
+    const write = async (field, text) => {
+        await field.focus();
+        await key('Mod+a');
+        await type(text);
+    };
     const runQuery = async sql => {
         await key('q');
         await editorFocused();
@@ -77,7 +83,7 @@ export function scenarios(dbType, port) {
     };
     const filter = async text => {
         await key('f');
-        await page.getByLabel('Filter rows').fill(text);
+        await write(page.getByLabel('Filter rows'), text);
     };
 
     before(async () => {
@@ -106,14 +112,14 @@ export function scenarios(dbType, port) {
     test('says why a connection failed and lets the user fix it', async () => {
         await key('n');
         await page.getByLabel('Name', { exact: true }).waitFor();
-        await page.getByLabel('Type').selectOption(dbType);
-        await page.getByLabel('Name', { exact: true }).fill('Wrong');
-        await page.getByLabel('Host', { exact: true }).fill('127.0.0.1');
-        await page.getByLabel('Port', { exact: true }).fill(String(SERVERS[dbType].port));
-        await page.getByLabel('User', { exact: true }).fill('nobody');
-        await page.getByLabel('Password', { exact: true }).fill('wrong');
+        await page.getByRole('radiogroup', { name: 'Type' }).getByText(dbType).click();
+        await write(page.getByLabel('Name', { exact: true }), 'Wrong');
+        await write(page.getByLabel('Host', { exact: true }), '127.0.0.1');
+        await write(page.getByLabel('Port', { exact: true }), String(SERVERS[dbType].port));
+        await write(page.getByLabel('User', { exact: true }), SERVERS[dbType].username);
+        await write(page.getByLabel('Password', { exact: true }), 'wrong');
         await key('Mod+Enter');
-        await page.getByRole('alert').getByText(/nobody/).waitFor();
+        await page.getByRole('alert').getByText(new RegExp(`user .${SERVERS[dbType].username}`)).waitFor();
         await button('Edit').last().click();
         await button('Delete').click();
         await button('Delete connection').click();
@@ -157,10 +163,10 @@ export function scenarios(dbType, port) {
     test('edits cells, shows the SQL and saves it', async () => {
         await cell(0, 'total').click();
         await key('Enter');
-        await page.getByLabel('Edit value').fill('abc');
+        await write(page.getByLabel('Edit value'), 'abc');
         await key('Enter');
         await page.locator('sdb-toast').getByText('total must be a number').first().waitFor();
-        await page.getByLabel('Edit value').fill('12.5');
+        await write(page.getByLabel('Edit value'), '12.5');
         await key('Enter');
         await cell(0, 'status').dblclick();
         await page.getByLabel('Edit value').selectOption('paid');
@@ -189,7 +195,7 @@ export function scenarios(dbType, port) {
         await key('a');
         await page.locator('tr.added').waitFor();
         await cell(0, 'note').dblclick();
-        await page.getByLabel('Edit value').fill('added');
+        await write(page.getByLabel('Edit value'), 'added');
         await key('Enter');
         await key('Mod+s');
         await button('Save changes').click();
@@ -206,7 +212,7 @@ export function scenarios(dbType, port) {
         await rows().nth(0).locator('td').nth(2).dblclick();
         if (isPostgres) await page.getByLabel('Edit value').selectOption('true');
         else {
-            await page.getByLabel('Edit value').fill('1');
+            await write(page.getByLabel('Edit value'), '1');
             await key('Enter');
         }
         await key('Mod+s');
@@ -218,7 +224,7 @@ export function scenarios(dbType, port) {
     test('refuses to overwrite what somebody else changed', async () => {
         await openTable('orders');
         await cell(0, 'note').dblclick();
-        await page.getByLabel('Edit value').fill('mine');
+        await write(page.getByLabel('Edit value'), 'mine');
         await key('Enter');
         await db.run(shop, `update orders set note = 'theirs' where id = 1`);
         await key('Mod+s');
@@ -270,8 +276,8 @@ export function scenarios(dbType, port) {
         await key('d');
         await option('New column').click();
         const form = page.locator('sdb-structure-form');
-        await form.getByLabel('Name').fill('city');
-        await form.getByLabel('Type').fill('varchar(50)');
+        await write(form.getByLabel('Name'), 'city');
+        await write(form.getByLabel('Type'), 'varchar(50)');
         await form.locator('pre').getByText(/add column/).waitFor();
         await button('Add column').click();
         await toast('Structure saved');
@@ -284,10 +290,10 @@ export function scenarios(dbType, port) {
 
     test('creates a table', async () => {
         await key('Mod+k');
-        await page.getByLabel('Search').fill('new table');
+        await write(page.getByLabel('Search'), 'new table');
         await key('Enter');
-        await page.getByLabel('Table name').fill('parcels');
-        await page.getByLabel('Column name').nth(1).fill('order_id');
+        await write(page.getByLabel('Table name'), 'parcels');
+        await write(page.getByLabel('Column name').nth(1), 'order_id');
         await page.getByLabel('Points to').nth(1).selectOption({ label: 'orders' });
         await page.locator('sdb-new-table-view pre').getByText(/foreign key/).waitFor();
         await button('Create table').click();
@@ -298,7 +304,7 @@ export function scenarios(dbType, port) {
     test('drops what it created', async () => {
         await option(/^parcels/).click({ button: 'left' });
         await key('Mod+k');
-        await page.getByLabel('Search').fill('drop table parcels');
+        await write(page.getByLabel('Search'), 'drop table parcels');
         await key('Enter');
         await button('Drop table').click();
         await toast('Dropped table parcels');
@@ -307,7 +313,7 @@ export function scenarios(dbType, port) {
 
     test('edits a trigger and keeps the old one when it is wrong', async () => {
         await key('Mod+k');
-        await page.getByLabel('Search').fill('orders_touch');
+        await write(page.getByLabel('Search'), 'orders_touch');
         await key('Enter');
         await page.locator('sdb-definition-view pre').getByText(/orders_touch/i).first().waitFor();
         await key('e');
@@ -351,19 +357,19 @@ export function scenarios(dbType, port) {
 
     test('asks for the name before writing to production', async () => {
         await key('Mod+k');
-        await page.getByLabel('Search').fill('live');
+        await write(page.getByLabel('Search'), 'live');
         await key('Enter');
         await page.getByRole('button', { name: /^Live/ }).waitFor();
         await option(shop).first().waitFor();
         if (!(await option(/^orders/).first().isVisible())) await option(shop).first().click();
         await openTable('orders');
         await cell(0, 'note').dblclick();
-        await page.getByLabel('Edit value').fill('live');
+        await write(page.getByLabel('Edit value'), 'live');
         await key('Enter');
         await key('Mod+s');
         await button('Save changes').waitFor();
         assert.ok(await button('Save changes').isDisabled());
-        await page.locator('sdb-review-panel input').fill(shop);
+        await write(page.locator('sdb-review-panel input'), shop);
         await button('Save changes').click();
         await toast('Changes saved');
         await runQuery('delete from orders where id = 2');
@@ -380,7 +386,7 @@ export function scenarios(dbType, port) {
         await page.getByRole('tab', { name: 'Query 1', selected: true }).waitFor();
         await page.locator('.cm-content').getByText('delete from orders').waitFor();
         await key('Mod+k');
-        await page.getByLabel('Search').fill('all connections');
+        await write(page.getByLabel('Search'), 'all connections');
         await key('Enter');
         await option(/Live.*connected/).waitFor();
         await key('Shift+X');

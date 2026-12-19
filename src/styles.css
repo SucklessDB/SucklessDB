@@ -77,6 +77,14 @@
         @apply w-full font-mono text-[13px] text-base-content;
     }
 
+    .form-rows {
+        @apply grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-x-4;
+    }
+
+    .form-rows > span {
+        @apply text-base-content/60;
+    }
+
     .new-column {
         @apply grid grid-cols-[1.4fr_1.2fr_1fr_1.2fr_2.5rem_2.5rem_2rem] items-center gap-2;
     }
@@ -119,6 +127,15 @@
 /* Outside of the layers, where nothing from daisyUI overrides it. */
 ::placeholder {
     opacity: 0.35;
+}
+
+.form-rows .select {
+    font-size: 13px;
+    font-weight: 400;
+}
+
+::-webkit-inner-spin-button {
+    appearance: none;
 }
 
 :is(.input, .select, .textarea):is(:focus, :focus-within) {

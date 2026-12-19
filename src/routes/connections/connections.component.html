@@ -11,7 +11,7 @@
         role="listbox"
         aria-label="Connections"
         (focusin)="onEntered()"
-        (keydown)="$event.target === list && onKeydown($event)"
+        (keydown)="onKeydown($event)"
     >
         <div
             class="flex h-10 items-center gap-3 rounded-field px-3 text-base-content/60 hover:bg-base-200 hover:text-base-content aria-selected:bg-base-300 aria-selected:text-base-content group-focus:aria-selected:bg-primary/15"

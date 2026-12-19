@@ -16,6 +16,9 @@ export abstract class InputBase implements OnInit {
 
     public errorMessages = input<ErrorMessageDefinition>({});
     public label = input<string>();
+    /** Leaves the label to screen readers, when something next to the input says the same. */
+    public hideLabel = input(false, { transform: booleanAttribute });
+    public visibleLabel = computed(() => (this.hideLabel() ? undefined : this.label()));
     public help = input<string>();
     public size = input<InputSize>('md');
     public hideRequiredAsterisk = input(false, { transform: booleanAttribute });

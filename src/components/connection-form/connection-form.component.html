@@ -1,111 +1,135 @@
 <form
     #root
-    class="grid max-w-3xl gap-x-4 gap-y-1 rounded-box bg-base-200 p-4 sm:grid-cols-6"
+    class="w-full max-w-2xl rounded-box border border-base-content/10 bg-base-200 text-[13px] [--font-size:13px]"
     autocomplete="off"
     aria-label="Connection"
     [formGroup]="form"
     (ngSubmit)="submit(false)"
 >
-    <text-input
-        class="sm:col-span-4"
-        formControlName="name"
-        label="Name"
-        size="sm"
-        hideRequiredAsterisk
-        autofocusInput
-        [placeholder]="connection() ? '' : 'Or paste postgres://user@host/database'"
-    />
-    <select-input class="sm:col-span-2" formControlName="dbType" label="Type" size="sm" [options]="databaseTypes" />
-    <text-input class="sm:col-span-4" formControlName="host" label="Host" size="sm" hideRequiredAsterisk />
-    <text-input class="sm:col-span-2" formControlName="port" label="Port" size="sm" type="number" hideRequiredAsterisk />
-    <text-input class="sm:col-span-3" formControlName="username" label="User" size="sm" hideRequiredAsterisk />
-    <text-input
-        class="sm:col-span-3"
-        formControlName="password"
-        label="Password"
-        size="sm"
-        type="password"
-        [placeholder]="secretPlaceholder()"
-    />
-    <text-input
-        class="sm:col-span-3"
-        formControlName="databaseName"
-        label="Database"
-        size="sm"
-        placeholder="Leave empty to choose after connecting"
-    />
-    <ng-container formGroupName="tls">
-        <select-input class="sm:col-span-3" formControlName="mode" label="Encrypt with TLS" size="sm" [options]="tlsModes" />
-        @if (verifiesTls()) {
-            <text-input class="sm:col-span-6" formControlName="caFile" label="CA certificate, if not a public one" size="sm">
-                <button rightPart type="button" class="btn btn-sm" (click)="pickFile('ca')">Choose</button>
-            </text-input>
-        }
-    </ng-container>
+    <div class="form-rows p-4">
+        <span>Type</span>
+        <div class="flex items-center gap-3 py-1">
+            <sdb-segmented
+                label="Type"
+                [options]="databaseTypes"
+                [value]="dbType()"
+                (valueChange)="form.controls.dbType.setValue($event)"
+            />
+            @if (!connection()) {
+                <span class="truncate text-base-content/40">or paste postgres://user@host/database</span>
+            }
+        </div>
 
-    <div class="flex flex-wrap gap-x-6 gap-y-2 py-2 sm:col-span-6">
-        <label class="flex cursor-pointer items-center gap-2">
-            <input type="checkbox" class="toggle toggle-sm toggle-error" formControlName="isProduction" />
-            Production
+        <span>Name</span>
+        <text-input formControlName="name" label="Name" hideLabel size="sm" autofocusInput />
+
+        <span>Server</span>
+        <div class="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
+            <text-input formControlName="host" label="Host" hideLabel size="sm" placeholder="Host" />
+            <text-input formControlName="port" label="Port" hideLabel size="sm" type="number" placeholder="Port" />
+        </div>
+
+        <span>Login</span>
+        <div class="grid grid-cols-2 gap-2">
+            <text-input formControlName="username" label="User" hideLabel size="sm" placeholder="User" />
+            <text-input
+                formControlName="password"
+                label="Password"
+                hideLabel
+                size="sm"
+                type="password"
+                [placeholder]="secretPlaceholder('Password')"
+            />
+        </div>
+
+        <span>Database</span>
+        <text-input formControlName="databaseName" label="Database" hideLabel size="sm" placeholder="Empty shows all of them" />
+
+        <ng-container formGroupName="tls">
+            <span>Encryption</span>
+            <select-input formControlName="mode" label="Encryption" hideLabel size="sm" [options]="tlsModes" />
+            @if (verifiesTls()) {
+                <span>CA certificate</span>
+                <text-input formControlName="caFile" label="CA certificate" hideLabel size="sm" placeholder="Only if it is not a public one">
+                    <button rightPart type="button" class="btn btn-sm" (click)="pickFile('ca')">Choose</button>
+                </text-input>
+            }
+        </ng-container>
+
+        <span>Production</span>
+        <label class="flex cursor-pointer items-center gap-3 py-1.5">
+            <input type="checkbox" class="toggle toggle-sm toggle-error" aria-label="Production" formControlName="isProduction" />
+            <span class="text-base-content/40">Asks for the database name before every write</span>
         </label>
-        <label class="flex cursor-pointer items-center gap-2">
-            <input type="checkbox" class="toggle toggle-sm toggle-primary" formControlName="useSsh" />
-            Connect through SSH
+
+        <span>SSH tunnel</span>
+        <label class="flex cursor-pointer items-center gap-3 py-1.5">
+            <input type="checkbox" class="toggle toggle-sm toggle-primary" aria-label="SSH tunnel" formControlName="useSsh" />
+            <span class="text-base-content/40">Reaches the server through another computer</span>
         </label>
+
+        @if (useSsh()) {
+            <div class="unroll col-span-2" formGroupName="ssh">
+                <div class="form-rows">
+                    <span>SSH server</span>
+                    <div class="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
+                        <text-input formControlName="host" label="SSH host" hideLabel size="sm" placeholder="Host" />
+                        <text-input formControlName="port" label="SSH port" hideLabel size="sm" type="number" placeholder="Port" />
+                    </div>
+                    <span>SSH login</span>
+                    <div class="grid grid-cols-2 gap-2">
+                        <text-input formControlName="username" label="SSH user" hideLabel size="sm" placeholder="User" />
+                        <text-input
+                            formControlName="password"
+                            label="SSH password"
+                            hideLabel
+                            size="sm"
+                            type="password"
+                            [placeholder]="secretPlaceholder('Password')"
+                        />
+                    </div>
+                    <span>Private key</span>
+                    <div class="grid grid-cols-2 gap-2">
+                        <text-input formControlName="keyFile" label="Private key" hideLabel size="sm" placeholder="Or the SSH agent">
+                            <button rightPart type="button" class="btn btn-sm" (click)="pickFile('key')">Choose</button>
+                        </text-input>
+                        <text-input
+                            formControlName="passphrase"
+                            label="Key passphrase"
+                            hideLabel
+                            size="sm"
+                            type="password"
+                            [placeholder]="secretPlaceholder('Passphrase')"
+                        />
+                    </div>
+                </div>
+            </div>
+        }
     </div>
 
-    @if (useSsh()) {
-        <div class="unroll sm:col-span-6" formGroupName="ssh">
-            <div class="grid gap-x-4 gap-y-1 sm:grid-cols-6">
-                <text-input class="sm:col-span-4" formControlName="host" label="SSH host" size="sm" hideRequiredAsterisk />
-                <text-input class="sm:col-span-2" formControlName="port" label="SSH port" size="sm" type="number" hideRequiredAsterisk />
-                <text-input class="sm:col-span-3" formControlName="username" label="SSH user" size="sm" hideRequiredAsterisk />
-                <text-input
-                    class="sm:col-span-3"
-                    formControlName="password"
-                    label="SSH password"
-                    size="sm"
-                    type="password"
-                    [placeholder]="secretPlaceholder()"
-                />
-                <text-input class="sm:col-span-3" formControlName="keyFile" label="Private key" size="sm" placeholder="Or the SSH agent">
-                    <button rightPart type="button" class="btn btn-sm" (click)="pickFile('key')">Choose</button>
-                </text-input>
-                <text-input
-                    class="sm:col-span-3"
-                    formControlName="passphrase"
-                    label="Key passphrase"
-                    size="sm"
-                    type="password"
-                    [placeholder]="secretPlaceholder()"
-                />
-            </div>
-        </div>
-    }
-
     @if (error(); as error) {
-        <p class="text-error sm:col-span-6" role="alert">{{ error }}</p>
+        <p class="px-4 pb-3 text-error" role="alert">{{ error }}</p>
     }
-    <div class="mt-2 flex flex-wrap items-center gap-2 sm:col-span-6">
+    @if (test(); as test) {
+        <p
+            class="flex items-center gap-2 px-4 pb-3"
+            role="status"
+            [class.text-error]="test.state === 'failed'"
+            [class.text-success]="test.state === 'ok'"
+        >
+            @if (test.state === 'running') {
+                <span class="loading loading-spinner loading-xs"></span> Connecting
+            } @else {
+                {{ test.message }}
+            }
+        </p>
+    }
+    <div class="flex items-center gap-2 border-t border-base-content/10 px-4 py-3">
         <button type="button" class="btn btn-primary btn-sm" (click)="submit(true)">
             Connect <kbd class="kbd kbd-xs text-base-content">{{ 'mod+Enter' | keys }}</kbd>
         </button>
         <button type="submit" class="btn btn-sm">Save</button>
         <button type="button" class="btn btn-sm" (click)="runTest()">Test</button>
-        @if (test(); as test) {
-            <span
-                class="flex items-center gap-2"
-                role="status"
-                [class.text-error]="test.state === 'failed'"
-                [class.text-success]="test.state === 'ok'"
-            >
-                @if (test.state === 'running') {
-                    <span class="loading loading-spinner loading-xs"></span> Connecting
-                } @else {
-                    {{ test.message }}
-                }
-            </span>
-        }
         <span class="flex-1"></span>
         @if (connection()) {
             <button type="button" class="btn btn-ghost btn-sm text-error" (click)="deleted.emit()">Delete</button>
