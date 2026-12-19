@@ -37,7 +37,6 @@ function tauriShim() {
                 return 1;
             }
             if (command === 'plugin:window|destroy') return void (window.isClosed = true);
-            if (command === 'plugin:dialog|save') return window.savePath;
             const response = await fetch(`/invoke/${command}`, { method: 'POST', body: JSON.stringify(args ?? {}) });
             const answer = await response.json();
             if (!response.ok) throw answer;
@@ -46,8 +45,12 @@ function tauriShim() {
     };
 }
 
-export async function start(port) {
-    const bridge = spawn(`${ROOT}/src-tauri/target/debug/examples/e2e_bridge`, [String(port)], { stdio: ['ignore', 'pipe', 'inherit'] });
+/** Exports are saved to the folder `saveTo` without asking. */
+export async function start(port, saveTo = '') {
+    const bridge = spawn(`${ROOT}/src-tauri/target/debug/examples/e2e_bridge`, [String(port)], {
+        stdio: ['ignore', 'pipe', 'inherit'],
+        env: { ...process.env, SAVE_TO: saveTo },
+    });
     await new Promise((resolve, reject) => {
         createInterface({ input: bridge.stdout }).once('line', resolve);
         bridge.once('exit', code => reject(new Error(`The bridge ended with ${code}. Build it first.`)));

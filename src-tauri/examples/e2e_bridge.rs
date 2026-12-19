@@ -64,6 +64,11 @@ fn main() {
         secrets: Arc::new(MemorySecrets::default()),
         sessions: Sessions::default(),
         known_hosts: data.path().join("known_hosts"),
+        // Instead of a dialog, which a test could not click in.
+        ask_where_to_save: Arc::new(|name, extension| {
+            Some(PathBuf::from(std::env::var_os("SAVE_TO")?).join(format!("{name}.{extension}")))
+        }),
+        export_path: Default::default(),
         settings: data.path().join("settings.json"),
     });
     let window = WebviewWindowBuilder::new(&app, "main", Default::default()).build().expect("no window");

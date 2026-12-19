@@ -9,7 +9,6 @@ import {
     signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { save } from '@tauri-apps/plugin-dialog';
 import { commands, type ExportRequest, type ExportSource } from '@tauri-bindings';
 import type { GridCursor, GridData } from '@/models/grid';
 import { plural } from '@/models/names';
@@ -152,14 +151,11 @@ export class ExportPanelComponent {
         const request = this.request();
         if (!request || this.busy()) return;
         const { exportFormat } = this.settings.value();
-        const path = await save({
-            defaultPath: `${this.target().trim() || 'export'}.${exportFormat}`,
-            filters: [{ name: exportFormat.toUpperCase(), extensions: [exportFormat] }],
-        });
-        if (!path) return;
+        const name = await call(commands.chooseExportFile(this.target().trim() || 'export', exportFormat));
+        if (!name) return;
         await this.work(async () => {
-            const count = await call(commands.exportFile(this.database().ref, request, path));
-            this.toasts.toast('alert-success', `Saved ${plural(count, 'row')} to ${path.split(/[\\/]/).at(-1)}`);
+            const count = await call(commands.exportFile(this.database().ref, request));
+            this.toasts.toast('alert-success', `Saved ${plural(count, 'row')} to ${name}`);
         });
     }
 

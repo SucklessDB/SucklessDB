@@ -85,9 +85,9 @@ export function scenarios(dbType, port) {
     };
 
     before(async () => {
-        app = await start(port);
-        ({ page, key, type } = app);
         folder = await mkdtemp(join(tmpdir(), 'sdb-e2e-'));
+        app = await start(port, folder);
+        ({ page, key, type } = app);
         db = await database(app, dbType);
         for (const name of [shop, copy]) {
             await db.create(name);
@@ -543,7 +543,6 @@ export function scenarios(dbType, port) {
 
     test('exports the filtered rows to a file', async () => {
         const path = join(folder, 'orders.csv');
-        await page.evaluate(path => { window.savePath = path; }, path);
         await openTable('orders');
         await filter('id < 3');
         await key('Enter');
@@ -865,6 +864,13 @@ export function scenarios(dbType, port) {
         await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'Connections');
         await key('Enter');
         await page.getByRole('tab', { name: /^Query/ }).first().waitFor();
+    });
+
+    test('writes only where the user chose to save', async () => {
+        const at = { connection: 'none', database: 'none' };
+        const request = { source: { kind: 'rows', columns: [], rows: [] }, format: { kind: 'csv', separator: ',', header: true }, limit: null };
+        const forged = app.invoke('export_file', { at, request, path: join(folder, 'forged.csv') });
+        await assert.rejects(forged, /Choose where to save first/);
     });
 
     test('lets no other page call the backend', async () => {

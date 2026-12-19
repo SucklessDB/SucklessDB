@@ -186,11 +186,24 @@ async exportText(at: DatabaseRef, request: ExportRequest) : Promise<Result<strin
 }
 },
 /**
- * Writes next to `path` first, so a failed export never replaces a good file. Returns the row count.
+ * Asks where to save and remembers the answer, so the window itself can never say where to write.
+ * Returns the name of the file, or null when the user changed their mind.
  */
-async exportFile(at: DatabaseRef, request: ExportRequest, path: string) : Promise<Result<number, AppError>> {
+async chooseExportFile(name: string, extension: string) : Promise<Result<string | null, AppError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("export_file", { at, request, path }) };
+    return { status: "ok", data: await TAURI_INVOKE("choose_export_file", { name, extension }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Writes the file chosen by `choose_export_file`, once. Writes next to it first, so a failed export
+ * never replaces a good file. Returns the row count.
+ */
+async exportFile(at: DatabaseRef, request: ExportRequest) : Promise<Result<number, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("export_file", { at, request }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
