@@ -1,5 +1,8 @@
-<div class="h-screen">
-    <router-outlet />
+<div class="flex h-screen flex-col">
+    <div class="min-h-0 flex-1">
+        <router-outlet />
+    </div>
+    <sdb-quit-guard />
 </div>
 
 <sdb-command-palette />

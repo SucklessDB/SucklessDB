@@ -2,6 +2,8 @@ pub mod commands;
 pub mod connection_store;
 pub mod db;
 pub mod error;
+#[cfg(target_os = "macos")]
+mod menu;
 pub mod secrets;
 pub mod server;
 pub mod shared_types;
@@ -21,8 +23,11 @@ pub fn run() {
     #[cfg(debug_assertions)]
     specta_builder::export_bindings(&builder);
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    let app = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let app = app.menu(menu::build).on_menu_event(menu::on_event);
+
+    app.plugin(tauri_plugin_dialog::init())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);

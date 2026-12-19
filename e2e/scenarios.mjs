@@ -508,6 +508,72 @@ export function scenarios(dbType, port) {
         await option(/Live.*connected/).waitFor({ state: 'detached' });
     });
 
+    test('comes back to the same tabs after a restart', async () => {
+        await option(/Local/).click();
+        await openTable('customers');
+        await filter('id < 4');
+        await key('Enter');
+        await page.waitForFunction(() => document.querySelectorAll('sdb-data-grid tbody tr:not(.spacer):not(.detail)').length === 3);
+        await key('q');
+        await editorFocused();
+        await type('select 42 as answer');
+        await page.waitForFunction(() => localStorage.getItem('sucklessdb.workspace').includes('42 as answer'));
+        const titles = await page.getByRole('tab').allTextContents();
+        await page.reload();
+        await page.locator('.cm-content').getByText('select 42 as answer').waitFor();
+        assert.deepEqual(await page.getByRole('tab').allTextContents(), titles);
+        assert.equal(await page.locator('sdb-data-grid').count(), 0, 'the query does not run by itself');
+        await page.getByRole('tab', { name: /^customers/ }).click();
+        await page.waitForFunction(() => document.querySelectorAll('sdb-data-grid tbody tr:not(.spacer):not(.detail)').length === 3);
+        assert.equal(await page.getByLabel('Filter rows').inputValue(), 'id < 4');
+    });
+
+    test('keeps tabs after disconnecting', async () => {
+        const titles = await page.getByRole('tab').allTextContents();
+        await grid().waitFor();
+        await key('Shift+X');
+        await option(new RegExp(`Local.*${titles.length} tabs`)).click();
+        await page.getByRole('tab', { name: /^customers/, selected: true }).waitFor();
+        assert.deepEqual(await page.getByRole('tab').allTextContents(), titles);
+    });
+
+    test('asks before quitting loses edited rows', async () => {
+        const isClosed = () => page.evaluate(() => window.isClosed);
+        const requestClose = () => page.evaluate(() => window.requestClose());
+        await rows().nth(0).locator('td').nth(1).dblclick();
+        await write(page.getByLabel('Edit value'), 'unsaved');
+        await key('Enter');
+        await button('Keep working').waitFor({ state: 'detached' });
+        await requestClose();
+        await page.getByRole('alert').getByText('Quitting loses 1 unsaved change in Local.').waitFor();
+        assert.equal(await isClosed(), false);
+        await page.waitForFunction(() => document.activeElement.textContent.trim() === 'Keep working');
+        await key('Escape');
+        await grid().waitFor();
+        await requestClose();
+        await button('Quit anyway').click();
+        assert.equal(await isClosed(), true);
+        await key('Escape');
+        await grid().waitFor();
+        await key('u');
+        await page.evaluate(() => { window.isClosed = false; });
+        await requestClose();
+        assert.equal(await isClosed(), true, 'nothing to lose, nothing to ask');
+    });
+
+    test('does not connect to production by itself', async () => {
+        await key('Mod+k');
+        await write(page.getByLabel('Search'), 'live');
+        await key('Enter');
+        await page.getByRole('button', { name: /^Live/ }).waitFor();
+        await page.getByRole('tab', { name: /^Query/ }).first().waitFor();
+        await page.reload();
+        await page.getByRole('option', { name: /Live.*tabs/, selected: true }).waitFor();
+        await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'Connections');
+        await key('Enter');
+        await page.getByRole('tab', { name: /^Query/ }).first().waitFor();
+    });
+
     test('went through all of it without an error in the console', () => {
         assert.deepEqual(app.problems, []);
     });

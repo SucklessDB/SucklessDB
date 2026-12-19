@@ -15,6 +15,7 @@ import { objectExists, sameName } from './names';
 import { DefinitionTab, NewTableTab } from './object-tabs';
 import { PendingChanges } from './pending-changes';
 import { QueryTab } from './query-tab';
+import type { SavedTab, SavedTabs } from './saved-workspace';
 import { TableTab, type TableView } from './table-tab';
 import { type TemplateKind, template } from './templates';
 
@@ -67,6 +68,7 @@ export class OpenDatabase {
         } catch (error) {
             this.loadError.set(messageOf(error));
         }
+        this.readActive();
     }
 
     public async applySchemaChange(change: SchemaChange) {
@@ -133,6 +135,7 @@ export class OpenDatabase {
     public activate(tab: Tab) {
         if (this.activeId() !== tab.id && this.panel() !== 'review') this.panel.set(undefined);
         this.activeId.set(tab.id);
+        this.readActive();
     }
 
     /** The tab next to the active one. After the last comes the first. */
@@ -151,6 +154,7 @@ export class OpenDatabase {
         if (this.activeId() !== tab.id) return;
         const origin = tab.kind === 'table' ? this.tabs().find(t => t.id === tab.openedFrom) : undefined;
         this.activeId.set((origin ?? this.tabs()[Math.min(index, this.tabs().length - 1)])?.id);
+        this.readActive();
         this.panel.set(undefined);
     }
 
@@ -177,9 +181,39 @@ export class OpenDatabase {
         }
     }
 
-    /** Unfinished SQL is the only thing that cannot be opened again with a few keys. */
-    public drafts(): string[] {
-        return this.tabs().flatMap(tab => (tab.kind === 'query' && tab.sql().trim() ? [tab.sql()] : []));
+    /** The tabs as they are now, to open them again after a restart. */
+    public snapshot(): SavedTabs {
+        const kept = this.tabs().flatMap(tab => {
+            const saved = saveTab(tab);
+            return saved ? [{ id: tab.id, saved }] : [];
+        });
+        return { tabs: kept.map(k => k.saved), active: kept.findIndex(k => k.id === this.activeId()) };
+    }
+
+    /** Runs nothing: rows are read once a table is on screen, queries wait for the user. */
+    public restore({ tabs: saved, active }: SavedTabs) {
+        const tabs = saved.map(tab => this.restoreTab(tab));
+        this.tabs.set(tabs);
+        this.activeId.set((tabs[active] ?? tabs.at(-1))?.id);
+        const numbers = tabs.map(tab => Number(/^Query (\d+)$/.exec(tab.title())?.[1] ?? 0));
+        this.nextQuery = Math.max(0, ...numbers) + 1;
+    }
+
+    private restoreTab(saved: SavedTab): Tab {
+        if (saved.kind === 'query') return new QueryTab(this, saved.title, saved.sql);
+        if (saved.kind === 'definition') return new DefinitionTab(this, saved.title, saved.object, saved.draft);
+        const tab = new TableTab(this, saved.name);
+        tab.view.set(saved.view);
+        tab.filter.set(saved.filter);
+        tab.sort.set(saved.sort);
+        tab.loading.set(true);
+        return tab;
+    }
+
+    private readActive() {
+        const tab = this.active();
+        // Before the catalog arrives the table can still turn out to be gone.
+        if (tab?.kind === 'table' && !tab.wasRead && (this.catalog() || this.loadError())) tab.reload();
     }
 
     private tableTabs(name: ObjectName): TableTab[] {
@@ -201,4 +235,14 @@ export class OpenDatabase {
         if (tab.kind === 'table') return !tab.relation();
         return tab.kind === 'definition' && !!tab.object && !objectExists(this.catalog(), tab.object);
     }
+}
+
+/** The form of a new table is too short-lived to be kept. */
+function saveTab(tab: Tab): SavedTab | undefined {
+    if (tab.kind === 'newTable') return;
+    if (tab.kind === 'query') return { kind: 'query', title: tab.title(), sql: tab.sql() };
+    if (tab.kind === 'definition') {
+        return { kind: 'definition', title: tab.title(), object: tab.object, draft: tab.draft() };
+    }
+    return { kind: 'table', name: tab.name(), view: tab.view(), filter: tab.filter(), sort: tab.sort() };
 }

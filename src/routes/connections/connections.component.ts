@@ -54,6 +54,7 @@ export class ConnectionsComponent {
     private readonly list = viewChild.required<ElementRef<HTMLElement>>('list');
 
     protected readonly NEW = NEW;
+    protected readonly plural = plural;
     protected readonly mod = IS_MAC ? '⌘' : 'Ctrl';
     protected readonly unrolled = signal<Unrolled | undefined>(undefined);
     protected readonly formError = signal<string | undefined>(undefined);

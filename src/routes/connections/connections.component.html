@@ -88,6 +88,8 @@
                     }
                     @if (workspace.sessions()[connection.id]) {
                         <span class="text-[13px] text-primary">connected</span>
+                    } @else if (!isEditing(connection.id) && workspace.savedTabCount(connection.id); as tabs) {
+                        <span class="text-[13px] text-base-content/50">{{ plural(tabs, 'tab') }}</span>
                     }
                     @if (isSelected && !unrolled()) {
                         <button

@@ -44,6 +44,7 @@ export class ConnectionsService {
         } finally {
             // The connection can be gone even when its password could not be deleted.
             await this.load();
+            if (!this.all().some(c => c.id === id)) this.workspace.forget(id);
         }
     }
 }

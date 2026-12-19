@@ -2,6 +2,7 @@ import { Location } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { Router, RouterOutlet } from '@angular/router';
 import { CommandPaletteComponent } from '@/components/command-palette/command-palette.component';
+import { QuitGuardComponent } from '@/components/quit-guard/quit-guard.component';
 import { messageOf } from '@/services/backend';
 import { type Command, CommandService } from '@/services/command.service';
 import { ConnectionsService } from '@/services/connections.service';
@@ -16,7 +17,7 @@ import { ToastService } from '@/ui-utils/toast/toast.service';
     selector: 'app-root',
     templateUrl: 'layout.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [RouterOutlet, ToastComponent, CommandPaletteComponent],
+    imports: [RouterOutlet, ToastComponent, CommandPaletteComponent, QuitGuardComponent],
 })
 export class LayoutComponent {
     private readonly router = inject(Router);
@@ -30,7 +31,17 @@ export class LayoutComponent {
     constructor() {
         makeRoomForWindowButtons();
         inject(CommandService).provide(() => [...this.places(), ...this.general()]);
-        this.connections.load().catch(error => this.toasts.toast('alert-error', messageOf(error)));
+        this.start().catch(error => this.toasts.toast('alert-error', messageOf(error)));
+    }
+
+    /** Goes back to where the user was. Production only gets selected, so nobody ends up there by accident. */
+    private async start() {
+        await this.connections.load();
+        const last = this.workspace.last();
+        const connection = this.connections.connections().find(c => c.id === last?.connection);
+        if (!connection) return;
+        this.connections.selectedId.set(connection.id);
+        if (last?.onScreen && !connection.config.isProduction) await this.connector.connect(connection);
     }
 
     /** Other connections and databases, the most recent first. */

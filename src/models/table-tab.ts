@@ -72,6 +72,11 @@ export class TableTab implements GridData {
         return { relation: this.name(), filter: this.filter(), sort: this.sort() };
     }
 
+    /** False for a tab from the last time that was not on screen yet. */
+    public get wasRead(): boolean {
+        return this.request > 0;
+    }
+
     public async reload() {
         clearTimeout(this.filterTimer);
         const request = ++this.request;

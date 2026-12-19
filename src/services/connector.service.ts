@@ -20,11 +20,17 @@ export class ConnectorService {
     public async connect(connection: SavedConnection, trustedHost: string | null = null) {
         if (this.last()?.state === 'connecting') return;
         const { id } = connection;
-        this.last.set({ id, state: 'connecting' });
+        const attempt: Attempt = { id, state: 'connecting' };
+        // The user can do something else in the meantime and must not be dragged away from it.
+        const isDismissed = () => this.last() !== attempt;
+        this.last.set(attempt);
         try {
-            await this.workspace.connect(connection, trustedHost);
+            await this.workspace.ensureSession(connection, trustedHost);
+            if (isDismissed()) return;
+            await this.workspace.connect(connection);
             this.last.set(undefined);
         } catch (error) {
+            if (isDismissed()) return;
             this.last.set(explain(id, error));
             // Also reached from the palette inside another database, where there is nowhere to show it.
             await this.router.navigate(['/connections']);

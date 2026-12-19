@@ -19,6 +19,9 @@ function tauriShim() {
     const callbacks = [];
     let isFullscreen = false;
     let onResized;
+    let onCloseRequested;
+    window.isClosed = false;
+    window.requestClose = () => onCloseRequested({ event: 'tauri://close-requested', id: 1, payload: null });
     window.setFullscreen = value => {
         isFullscreen = value;
         onResized?.({ event: 'tauri://resize', id: 1, payload: { width: 1, height: 1 } });
@@ -30,8 +33,10 @@ function tauriShim() {
             if (command === 'plugin:window|is_fullscreen') return isFullscreen;
             if (command === 'plugin:event|listen') {
                 if (args.event === 'tauri://resize') onResized = callbacks[args.handler];
+                if (args.event === 'tauri://close-requested') onCloseRequested = callbacks[args.handler];
                 return 1;
             }
+            if (command === 'plugin:window|destroy') return void (window.isClosed = true);
             if (command === 'plugin:dialog|save') return window.savePath;
             const response = await fetch(`/invoke/${command}`, { method: 'POST', body: JSON.stringify(args ?? {}) });
             const answer = await response.json();
