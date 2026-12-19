@@ -130,14 +130,16 @@
  */
 .roomy {
     --ink: #f2f3f3;
+    --value: #b9bdbe;
     --label: #a0a4a5;
     --hint: #74787a;
     font-size: 14px;
     -webkit-font-smoothing: antialiased;
 
     .btn {
-        height: 38px;
-        border-radius: 10px;
+        height: 32px;
+        border-radius: 7px;
+        padding-inline: 14px;
         font-size: 14px;
         font-weight: 600;
     }
@@ -152,95 +154,85 @@
     }
 }
 
-/* One row of a form: its name, the value as plain text and a line below. */
+/* Rows of a form that belong together, on a ground of their own. */
+.form-group {
+    border-radius: 10px;
+    padding-inline: 14px;
+    background: rgb(255 255 255 / 0.04);
+}
+
+/* One row of a form: its name on the left and the value as plain text on the right. */
 .form-line {
-    display: grid;
-    grid-template-columns: 7.5rem minmax(0, 1fr);
-    gap: 1rem;
-    border-bottom: 1px solid rgb(255 255 255 / 0.09);
+    display: flex;
+    gap: 10px;
+    min-height: 40px;
+    border-top: 1px solid transparent;
     color: var(--ink);
-    font-size: 15px;
-    line-height: 45px;
+    line-height: 39px;
+
+    & + & {
+        border-color: rgb(255 255 255 / 0.05);
+    }
 
     > span:first-child {
-        color: var(--label);
         white-space: nowrap;
     }
 
-    &:has(:is(input:not([type="checkbox"], [type="radio"]), select):focus) {
-        border-color: var(--color-primary);
-        box-shadow: 0 1px var(--color-primary);
-
-        > span:first-child {
-            color: var(--color-primary);
-        }
+    > :is(text-input, select-input) {
+        flex: 1;
+        min-width: 0;
     }
 
-    &:has(.input-error, .select-error) {
-        border-color: var(--color-error);
+    > sdb-segmented {
+        margin-left: auto;
+        font-weight: 500;
     }
 
-    .fieldset {
-        padding: 0;
-        gap: 0;
-        font-size: 15px;
+    &:has(:is(input:not([type="checkbox"], [type="radio"]), select):focus) > span:first-child {
+        color: var(--color-primary);
     }
 
     .fieldset-label {
+        justify-content: end;
         padding-bottom: 10px;
-        font-size: 13px;
         line-height: 1.2;
     }
 
     :is(.input, .select) {
-        height: 45px;
-        padding-inline: 0;
-        border: 0;
-        border-radius: 0;
-        background-color: transparent;
-        box-shadow: none;
-        outline: none !important;
-        font-size: 15px;
-        font-weight: 500;
-        line-height: 1.5;
+        height: 39px;
+        color: var(--value);
+        text-align: right;
+        text-align-last: right;
+    }
+
+    :is(.input, .select):focus {
+        color: var(--ink);
     }
 
     .select {
-        padding-right: 1.5rem;
+        display: block;
+        padding-right: 1.25rem;
         background-position:
             right 4px center,
             right 0 center;
     }
 
-    /* Invisible, but it would still cover the last digit. */
-    ::-webkit-inner-spin-button {
-        display: none;
-    }
-
-    ::placeholder {
-        color: var(--hint);
-        font-weight: 400;
-        opacity: 1;
-    }
-
-    [role="radiogroup"] {
-        font-weight: 500;
-    }
-
     .btn {
         align-self: center;
-        height: 30px;
-        border-radius: 8px;
-        padding-inline: 0.75rem;
+        height: 26px;
+        margin-left: 6px;
+        padding-inline: 10px;
         font-size: 13px;
     }
 
     .toggle {
+        --size: 18px;
+        align-self: center;
         border-color: transparent;
+        border-radius: 99px;
         background-color: rgb(255 255 255 / 0.16);
         box-shadow: none;
         color: #fff;
-        border-radius: 99px;
     }
 
     .toggle::before {
@@ -257,12 +249,85 @@
     }
 }
 
-.form-switch {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
+/* The name of what is edited, typed right in its row of the list. */
+.form-name {
+    .fieldset {
+        display: flex;
+        align-items: center;
+    }
+
+    .fieldset-label {
+        flex: none;
+    }
+
+    .input {
+        height: 2.5rem;
+        color: var(--ink);
+    }
+}
+
+:is(.form-line, .form-name) {
+    .fieldset {
+        gap: 0;
+        padding: 0;
+        font-size: 14px;
+    }
+
+    .fieldset-label {
+        font-size: 13px;
+    }
+
+    :is(.input, .select) {
+        border: 0;
+        border-radius: 0;
+        padding-left: 0;
+        background-color: transparent;
+        box-shadow: none;
+        outline: none !important;
+        font-size: 14px;
+        font-weight: 500;
+    }
+
+    .input {
+        padding-right: 0;
+    }
+
+    /* Invisible, but it would still cover the last digit. */
+    ::-webkit-inner-spin-button {
+        display: none;
+    }
+
+    ::placeholder {
+        color: var(--hint);
+        font-weight: 400;
+        opacity: 1;
+    }
+}
+
+.form-hint {
+    flex: 1;
+    overflow: hidden;
     color: var(--hint);
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.roomy .form-quiet {
+    font-weight: 500;
+}
+
+.form-quiet:not(:hover, .text-error) {
+    color: var(--label);
+}
+
+.roomy .btn.form-main {
+    background: var(--ink);
+    color: #111;
+}
+
+.roomy .btn.form-main:hover {
+    background: #fff;
 }
 
 ::-webkit-inner-spin-button {

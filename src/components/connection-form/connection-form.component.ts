@@ -55,7 +55,7 @@ const PORT = [Validators.required, Validators.min(1), Validators.max(65535)];
     templateUrl: './connection-form.component.html',
     imports: [KeysPipe, ReactiveFormsModule, SegmentedComponent, SelectInputComponent, TextInputComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
-    host: { class: 'block', '(keydown)': 'onKeydown($event)', '(paste)': 'onPaste($event)' },
+    host: { class: 'relative block scroll-mt-10', '(keydown)': 'onKeydown($event)', '(paste)': 'onPaste($event)' },
 })
 export class ConnectionFormComponent implements OnInit {
     private readonly formBuilder = inject(FormBuilder);

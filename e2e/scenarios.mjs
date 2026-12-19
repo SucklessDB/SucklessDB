@@ -141,11 +141,17 @@ export function scenarios(dbType, port) {
             if (name === 'Local') await key('e');
             else await button('Edit').click();
             await page.waitForFunction(name => document.querySelector('[aria-label=Name]')?.value === name, name);
+            const typed = await page.getByLabel('Name', { exact: true }).boundingBox();
+            const shown = await row.getByText(name, { exact: true }).boundingBox();
+            const middle = box => box.y + box.height / 2;
+            assert.ok(Math.abs(typed.x - shown.x) < 1 && Math.abs(middle(typed) - middle(shown)) < 1, 'the name stays where it was');
             const [above, form] = [await row.boundingBox(), await page.locator('connection-form').boundingBox()];
             assert.ok(form.y >= above.y + above.height && form.y < above.y + above.height + 20, 'opens right under its row');
             if (name === 'Live') break;
             await option(/Live/).hover();
             assert.equal(await page.getByLabel('Name', { exact: true }).inputValue(), name, 'the mouse leaves the form open');
+            await row.click({ position: { x: 20, y: 10 } });
+            assert.equal(await page.getByLabel('Name', { exact: true }).inputValue(), name, 'a click in the row keeps the form');
             await key('Escape');
             await page.locator('connection-form').waitFor({ state: 'detached' });
         }

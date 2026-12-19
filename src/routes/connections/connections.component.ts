@@ -95,7 +95,14 @@ export class ConnectionsComponent {
         if (!this.unrolled() && !this.connector.attempt()) this.select(id);
     }
 
+    /** The form is open under this row and its name is typed right in it. */
+    protected isEditing(id: string): boolean {
+        return this.unrolled() === 'form' && id === this.selectedId();
+    }
+
     protected activate(id: string) {
+        // A click next to the name must not throw away what was typed.
+        if (this.isEditing(id)) return;
         this.select(id);
         const connection = this.selected();
         if (!connection) return this.unroll('form');
