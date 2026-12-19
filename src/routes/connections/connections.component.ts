@@ -23,6 +23,7 @@ import { type Attempt, ConnectorService } from '@/services/connector.service';
 import { FocusService } from '@/services/focus.service';
 import { WorkspaceService } from '@/services/workspace.service';
 import { AutofocusDirective } from '@/ui-utils/autofocus/autofocus.directive';
+import { ToastService } from '@/ui-utils/toast/toast.service';
 
 /** What is open under the selected row. */
 type Unrolled = 'form' | 'delete';
@@ -49,6 +50,7 @@ export class ConnectionsComponent {
     protected readonly workspace = inject(WorkspaceService);
     protected readonly commands = inject(CommandService);
     private readonly focus = inject(FocusService);
+    private readonly toasts = inject(ToastService);
     private readonly list = viewChild.required<ElementRef<HTMLElement>>('list');
 
     protected readonly NEW = NEW;
@@ -123,7 +125,10 @@ export class ConnectionsComponent {
         try {
             await this.service.delete(connection.id);
         } catch (error) {
-            return this.formError.set(messageOf(error));
+            if (this.service.connections().some(c => c.id === connection.id)) {
+                return this.formError.set(messageOf(error));
+            }
+            this.toasts.toast('alert-error', messageOf(error));
         }
         const left = this.service.connections();
         this.service.selectedId.set(left[Math.min(index, left.length - 1)]?.id);

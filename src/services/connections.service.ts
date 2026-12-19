@@ -34,7 +34,11 @@ export class ConnectionsService {
 
     public async delete(id: string) {
         await this.workspace.disconnect(id);
-        await call(commands.deleteConnection(id));
-        await this.load();
+        try {
+            await call(commands.deleteConnection(id));
+        } finally {
+            // The connection can be gone even when its password could not be deleted.
+            await this.load();
+        }
     }
 }
