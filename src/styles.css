@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@import "@fontsource-variable/geist";
+@import "@fontsource-variable/plus-jakarta-sans";
 @import "@fontsource-variable/geist-mono";
 @plugin "daisyui";
 
@@ -39,7 +39,7 @@
 }
 
 @theme {
-    --font-sans: "Geist Variable", system-ui, sans-serif;
+    --font-sans: "Plus Jakarta Sans Variable", system-ui, sans-serif;
     --font-mono: "Geist Mono Variable", ui-monospace, Menlo, monospace;
 }
 
@@ -52,6 +52,19 @@
     button,
     [role="option"] {
         cursor: pointer;
+    }
+
+    /* The spaces of Plus Jakarta Sans are too narrow for text this small. */
+    :root {
+        word-spacing: 0.06em;
+    }
+
+    :is(button, input, select, textarea) {
+        word-spacing: inherit;
+    }
+
+    :is(.font-mono, .field > *, .cm-editor, code, kbd, pre) {
+        word-spacing: 0;
     }
 }
 
@@ -132,6 +145,10 @@
     }
 
     .btn {
+        font-weight: 600;
+    }
+
+    :is(.input, .select) {
         font-weight: 500;
     }
 
