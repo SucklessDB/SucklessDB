@@ -41,13 +41,17 @@ export class SidebarComponent {
         return session ? sidebarRows(session, this.workspace.database(), this.settings.value().sections) : [];
     });
     /** Moves to what is on screen whenever another tab or database is opened. */
-    protected readonly selected = linkedSignal<{ place: unknown; rows: SidebarRow[] }, number>({
+    protected readonly selected = linkedSignal<{ database: unknown; place: unknown; rows: SidebarRow[] }, number>({
         source: () => ({
+            database: this.workspace.database(),
             place: this.workspace.database()?.activeId() ?? this.workspace.database(),
             rows: this.rows(),
         }),
-        computation: ({ place, rows }, previous) => {
-            if (previous && previous.source.place === place && previous.source.rows.length > 0) {
+        computation: ({ database, place, rows }, previous) => {
+            // Closing the last tab stays where it was.
+            const isSame =
+                previous?.source.place === place || (place === database && previous?.source.database === database);
+            if (previous && isSame && previous.source.rows.length > 0) {
                 return Math.max(0, Math.min(previous.value, rows.length - 1));
             }
             const active = rows.findIndex(row => this.isActive(row));

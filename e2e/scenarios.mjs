@@ -164,6 +164,32 @@ export function scenarios(dbType, port) {
         await option(/^orders/).waitFor();
     });
 
+    test('keeps the keyboard working when tabs are closed', async () => {
+        const sidebar = () => page.locator('sdb-sidebar [role=listbox]:focus');
+        const selected = name => page.locator('sdb-sidebar').getByRole('option', { name, selected: true });
+        await openTable('orders');
+        await key('x');
+        await sidebar().waitFor();
+        await selected(/^orders/).waitFor();
+        await key('ArrowUp');
+        await selected(/^customers/).waitFor();
+        await key('Enter');
+        await grid().waitFor();
+        await key('s');
+        await sidebar().waitFor();
+        await key('ArrowDown');
+        await key('Mod+Enter');
+        await page.getByRole('tab', { name: /^orders/, selected: true }).waitFor();
+        await grid().waitFor();
+        await page.getByRole('tab', { name: /^orders/ }).click();
+        await grid().waitFor();
+        await button('Close customers').click();
+        await page.getByRole('tab', { name: /^customers/ }).waitFor({ state: 'detached' });
+        await grid().waitFor();
+        await button('Close orders').click();
+        await sidebar().waitFor();
+    });
+
     test('reads rows and more of them while scrolling', async () => {
         await openTable('orders');
         await page.getByText('200 of 450 rows').waitFor();
@@ -298,6 +324,7 @@ export function scenarios(dbType, port) {
         await runQuery(isPostgres ? 'select pg_sleep(60)' : 'select sleep(60) from orders');
         await page.getByRole('button', { name: /^Cancel/ }).click();
         await page.getByText('Running').waitFor({ state: 'detached' });
+        await editorFocused();
         await closeQuery();
     });
 

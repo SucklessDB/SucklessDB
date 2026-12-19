@@ -1,4 +1,4 @@
-import { afterRenderEffect, ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { afterEveryRender, ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { CopyPanelComponent } from '@/components/copy-panel/copy-panel.component';
 import { DefinitionViewComponent } from '@/components/definition-view/definition-view.component';
 import { DropPanelComponent } from '@/components/drop-panel/drop-panel.component';
@@ -91,10 +91,8 @@ export class DatabaseComponent {
     constructor() {
         this.focus.focus('sidebar');
         inject(CommandService).provide(() => this.commands());
-        // A closing panel takes the focus with it, and the keyboard would have nowhere to go.
-        afterRenderEffect(() => {
-            const hasPanel = !!this.database()?.panel();
-            if (!hasPanel && document.activeElement === document.body) this.focus.focus('main');
+        afterEveryRender(() => {
+            if (!this.database()?.panel()) this.focus.recover();
         });
     }
 

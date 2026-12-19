@@ -38,8 +38,25 @@ export class FocusService {
 
     /** Waits for the next render, so it also reaches what a click is just about to show. */
     public focus(region: Region) {
-        afterNextRender(() => this.registrations.findLast(r => r.region === region)?.focus(), {
+        afterNextRender(() => this.last(region)?.focus(), {
             injector: this.injector,
         });
+    }
+
+    /**
+     * What had the focus can disappear, like a closed tab, and the keyboard would have nowhere to go.
+     * Call it after a render. A view that is still loading gets the focus after a later one.
+     */
+    public recover() {
+        const isLost = () => document.activeElement === document.body;
+        if (!isLost()) return;
+        this.current()?.focus();
+        if (!isLost()) return;
+        const next = this.last('main') ?? this.last('sidebar');
+        next?.focus();
+    }
+
+    private last(region: Region): Registration | undefined {
+        return this.registrations.findLast(r => r.region === region);
     }
 }
