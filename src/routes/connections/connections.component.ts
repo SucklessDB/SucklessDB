@@ -24,6 +24,7 @@ import { FocusService } from '@/services/focus.service';
 import { IS_MAC } from '@/services/platform';
 import { WorkspaceService } from '@/services/workspace.service';
 import { AutofocusDirective } from '@/ui-utils/autofocus/autofocus.directive';
+import { ShortcutPipe } from '@/ui-utils/keys/shortcut.pipe';
 import { ToastService } from '@/ui-utils/toast/toast.service';
 
 /** What is open under the selected row. */
@@ -40,6 +41,7 @@ const NEW = 'new';
         FormsModule,
         LogoComponent,
         NgTemplateOutlet,
+        ShortcutPipe,
         StatusBarComponent,
     ],
     changeDetection: ChangeDetectionStrategy.OnPush,

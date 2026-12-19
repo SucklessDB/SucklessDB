@@ -522,8 +522,9 @@ export function scenarios(dbType, port) {
 
         await option(/Local/).click();
         await openTable('customers');
-        await key('Mod+,');
+        await status.getByRole('button', { name: 'settings' }).click();
         await editor.waitFor();
+        assert.equal(await status.getByRole('button', { name: 'settings' }).count(), 0);
         await replace('{\n  "rowHeight": "roomy",\n  "keys": { "undo": "x" }\n}');
         await status.getByText('Line 3: "x" already belongs to closeTab').waitFor();
         await key('Mod+s');

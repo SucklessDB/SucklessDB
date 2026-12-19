@@ -39,7 +39,7 @@
                     <ellipse cx="12" cy="5" rx="10.5" ry="4" />
                 </svg>
                 <span class="flex-1 font-medium" [class.opacity-0]="isEditing(NEW)">New connection</span>
-                <span class="font-mono text-[13px] text-base-content/50" [class.invisible]="isEditing(NEW)">N</span>
+                <span class="font-mono text-[13px] text-base-content/50" [class.invisible]="isEditing(NEW)">{{ 'new' | shortcut }}</span>
             </div>
             @if (isEditing(NEW)) {
                 <ng-container [ngTemplateOutlet]="form" />
@@ -100,7 +100,7 @@
                             aria-label="Edit"
                             (click)="unroll('form'); $event.stopPropagation()"
                         >
-                            E
+                            {{ ('edit' | shortcut) || 'edit' }}
                         </button>
                     }
                 </div>
