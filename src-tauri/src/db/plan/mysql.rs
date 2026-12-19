@@ -180,7 +180,7 @@ pub fn read_table(columns: &[String], rows: &[Row], catalog: &Catalog, sql: &str
             target,
             table: Some(table),
             whole_table,
-            expected_rows: Some((rows_read * kept / 100.0).round()).filter(|_| !unknown),
+            expected_rows: (!unknown).then_some((rows_read * kept / 100.0).round()),
             rows_read: Some(rows_read),
             ..Default::default()
         });

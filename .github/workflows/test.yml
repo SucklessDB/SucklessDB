@@ -28,8 +28,10 @@ jobs:
               with:
                   node-version-file: package.json
                   cache: pnpm
-            - uses: dtolnay/rust-toolchain@stable
+            # A fixed version, as new ones add lints that would fail unrelated pull requests.
+            - uses: dtolnay/rust-toolchain@master
               with:
+                  toolchain: 1.100.0
                   components: clippy, rustfmt
             - uses: Swatinem/rust-cache@v2
               with:
