@@ -16,7 +16,6 @@ use tauri::Manager;
 
 use crate::{commands::AppState, connection_store::ConnectionStore, secrets::Keychain, server::Sessions};
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = specta_builder::get_builder();
 

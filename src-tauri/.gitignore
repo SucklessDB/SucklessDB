@@ -2,3 +2,9 @@
 # will have compiled files and executables
 /target/
 /gen/schemas
+
+# `tauri icon` makes these for phones and the Microsoft Store, where the app is not published.
+/icons/android
+/icons/ios
+/icons/Square*Logo.png
+/icons/StoreLogo.png
