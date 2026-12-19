@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "@fontsource-variable/plus-jakarta-sans";
+@import "@fontsource-variable/geist-mono";
 @plugin "daisyui";
 
 @plugin "daisyui/theme" {
@@ -6,32 +8,163 @@
     default: true;
     prefersdark: true;
     color-scheme: "dark";
-    --color-base-100: oklch(0% 0 0);
-    --color-base-200: oklch(0.1776 0 0);
-    --color-base-300: oklch(0.252 0 0);
-    --color-base-content: oklch(92% 0.013 255.508);
-    --color-primary: oklch(0.6392 0.1618 153.58);
-    --color-primary-content: oklch(0% 0 0);
-    --color-secondary: oklch(58% 0.233 277.117);
-    --color-secondary-content: oklch(96% 0.018 272.314);
-    --color-accent: oklch(62% 0.265 303.9);
-    --color-accent-content: oklch(97% 0.014 308.299);
-    --color-neutral: oklch(38% 0.176 304.987);
-    --color-neutral-content: oklch(97% 0.014 308.299);
-    --color-info: oklch(74% 0.16 232.661);
-    --color-info-content: oklch(29% 0.066 243.157);
-    --color-success: oklch(76% 0.177 163.223);
-    --color-success-content: oklch(26% 0.051 172.552);
-    --color-warning: oklch(85% 0.199 91.936);
-    --color-warning-content: oklch(28% 0.066 53.813);
-    --color-error: oklch(70% 0.191 22.216);
-    --color-error-content: oklch(25% 0.092 26.042);
-    --radius-selector: 2rem;
-    --radius-field: 1rem;
-    --radius-box: 1rem;
-    --size-selector: 0.28125rem;
+    --color-base-100: #0d100f;
+    --color-base-200: #131716;
+    --color-base-300: #1f2624;
+    --color-base-content: #e7ece9;
+    --color-primary: #7df2b5;
+    --color-primary-content: #06110d;
+    --color-secondary: #8fc2f0;
+    --color-secondary-content: #071522;
+    --color-accent: #7df2b5;
+    --color-accent-content: #06110d;
+    --color-neutral: #2a322f;
+    --color-neutral-content: #e7ece9;
+    --color-info: #8fc2f0;
+    --color-info-content: #071522;
+    --color-success: #7df2b5;
+    --color-success-content: #06110d;
+    --color-warning: #ffd46b;
+    --color-warning-content: #1d1503;
+    --color-error: #ff8f78;
+    --color-error-content: #230703;
+    --radius-selector: 0.25rem;
+    --radius-field: 0.3rem;
+    --radius-box: 0.5rem;
+    --size-selector: 0.25rem;
     --size-field: 0.25rem;
     --border: 1px;
     --depth: 0;
     --noise: 0;
+}
+
+/* A shortcut that is turned off. */
+kbd:empty {
+    display: none;
+}
+
+/* While the buttons of the macOS window lie over the page. */
+@custom-variant buttons (:root.window-buttons
+&);
+
+@theme {
+    --color-box: #1b1c1d;
+    --font-sans: "Plus Jakarta Sans Variable", system-ui, sans-serif;
+    --font-mono: "Geist Mono Variable", ui-monospace, Menlo, monospace;
+}
+
+@layer base {
+    html,
+    body {
+        @apply h-full overflow-hidden bg-base-100 text-base-content text-sm;
+    }
+
+    button,
+    [role="option"] {
+        cursor: pointer;
+    }
+
+    /* The spaces of Plus Jakarta Sans are too narrow for text this small. */
+    :root {
+        word-spacing: 0.06em;
+    }
+
+    :is(button, input, select, textarea) {
+        word-spacing: inherit;
+    }
+
+    :is(.font-mono, .field > *, .cm-editor, code, kbd, pre) {
+        word-spacing: 0;
+    }
+}
+
+@layer components {
+    .keycap {
+        @apply grid h-24 min-w-24 place-items-center rounded-2xl border border-b-[5px] border-base-content/20 bg-base-200 px-5;
+    }
+
+    .group\/keys:hover .keycap {
+        @apply border-primary text-primary;
+    }
+
+    .group\/keys:active .keycap {
+        @apply translate-y-1 border-b;
+    }
+
+    .field {
+        @apply grid content-start gap-1 text-base-content/60;
+    }
+
+    .field > * {
+        --font-size: 13px;
+        @apply w-full font-mono text-[13px] text-base-content;
+    }
+
+    /* A row of the connection list together with what is open under it: one box that grows. */
+    .connection {
+        @apply rounded-field has-[>[aria-selected=true]]:bg-box group-focus:has-[>[aria-selected=true]]:bg-primary/15;
+    }
+
+    .new-column {
+        @apply grid grid-cols-[1.4fr_1.2fr_1fr_1.2fr_2.5rem_2.5rem_2rem] items-center gap-2;
+    }
+
+    /* News is not a warning, so it does not shout. */
+    .toast .alert {
+        @apply border-base-content/15 bg-base-300 text-base-content;
+    }
+
+    .toast .alert-error {
+        @apply border-error/40 text-error;
+    }
+}
+
+/* Outside of the layers, where nothing from daisyUI overrides it. */
+::placeholder {
+    opacity: 0.35;
+}
+
+.select-sm {
+    font-size: 13px;
+    font-weight: 400;
+}
+
+/*
+ * The list of connections and the form inside of it. Solid greys instead of see-through ones, and
+ * without the smoothing of macOS that makes light text on dark look bold and blurred.
+ */
+.roomy {
+    --ink: #f2f3f3;
+    --value: #b9bdbe;
+    --label: #a0a4a5;
+    --hint: #74787a;
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+
+    .btn {
+        height: 28px;
+        border-radius: 7px;
+        padding-inline: 14px;
+        font-size: 14px;
+        font-weight: 600;
+    }
+
+    .btn:not(.btn-primary, .btn-error, .btn-ghost) {
+        border-color: transparent;
+        background: rgb(255 255 255 / 0.08);
+    }
+
+    .btn:not(.btn-primary, .btn-error, .btn-ghost):hover {
+        background: rgb(255 255 255 / 0.14);
+    }
+}
+
+::-webkit-inner-spin-button {
+    appearance: none;
+}
+
+:is(.input, .select, .textarea):is(:focus, :focus-within) {
+    border-color: var(--color-primary) !important;
+    outline: 1px solid var(--color-primary);
+    outline-offset: -1px;
 }

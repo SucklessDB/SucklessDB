@@ -1,0 +1,29 @@
+<form class="grid gap-3" autocomplete="off" (ngSubmit)="submit()">
+    @if (sql(); as sql) {
+        <sdb-sql-code class="max-h-60 overflow-auto rounded-field bg-base-100 p-3" [sql]="sql" [dialect]="dialect()" />
+    }
+    <ng-content />
+    @if (error(); as error) {
+        <p class="whitespace-pre-line text-error" role="alert">{{ error }}</p>
+    }
+    @if (statements()) {
+        <div class="flex flex-wrap items-center gap-2">
+            @if (confirmName(); as name) {
+                <label class="flex items-center gap-2 text-error">
+                    This is production. Type <strong class="font-mono font-medium select-text">{{ name }}</strong> to confirm
+                    <input class="input input-sm w-48 text-base-content" name="confirm" [sdbAutofocus]="steal()" [(ngModel)]="typed" />
+                </label>
+                <button class="btn btn-sm" [class]="danger() ? 'btn-error' : 'btn-primary'" [disabled]="!ready()">{{ action() }}</button>
+            } @else {
+                <button class="btn btn-sm" [sdbAutofocus]="steal()" [class]="danger() ? 'btn-error' : 'btn-primary'" [disabled]="!ready()">
+                    {{ action() }}
+                </button>
+            }
+            <button type="button" class="btn btn-ghost btn-sm" (click)="cancelled.emit()">Cancel <kbd class="kbd kbd-xs">Esc</kbd></button>
+            <ng-content select="[extra]" />
+            @if (busy()) {
+                <span class="loading loading-spinner loading-sm text-primary"></span>
+            }
+        </div>
+    }
+</form>

@@ -1,0 +1,30 @@
+<header
+    class="flex h-[46px] flex-none items-center gap-3 border-b border-base-content/10 bg-base-200 pr-2 pl-5 buttons:pl-[86px]"
+    data-tauri-drag-region
+>
+    <h1 class="pointer-events-none truncate font-mono text-[13px] text-base-content/70">{{ service.path() }}</h1>
+    <span class="pointer-events-none flex-1"></span>
+    <button type="button" class="btn btn-ghost btn-sm" [disabled]="service.draft() === undefined" (click)="save()">
+        Save <kbd class="kbd kbd-xs">{{ 'save' | shortcut }}</kbd>
+    </button>
+    <button type="button" class="btn btn-ghost btn-sm" (click)="close()">Close <kbd class="kbd kbd-xs">Esc</kbd></button>
+</header>
+
+<sdb-config-editor
+    class="flex-1"
+    [text]="text()"
+    (textChange)="write($event)"
+    (ready)="start()"
+    (left)="close()"
+    (focusin)="onEntered()"
+/>
+
+<sdb-status-bar class="h-8 flex-none">
+    @if (problem(); as problem) {
+        <button type="button" class="cursor-pointer truncate text-error" role="alert" (click)="start()">
+            Line {{ problem.line }}: {{ problem.message }}
+        </button>
+    } @else {
+        <span>{{ service.draft() === undefined ? 'Saved' : 'Not saved' }}</span>
+    }
+</sdb-status-bar>

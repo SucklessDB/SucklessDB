@@ -1,0 +1,80 @@
+@reference "../../styles.css";
+
+th {
+    @apply sticky top-0 z-20 h-8 truncate border-r border-b border-base-content/10 bg-base-200 px-3 text-left font-medium whitespace-nowrap select-none;
+}
+
+td {
+    height: var(--row);
+    @apply relative truncate border-r border-b border-base-content/5 px-3 whitespace-nowrap;
+}
+
+.spacer {
+    border: 0;
+}
+
+.number {
+    @apply text-right;
+}
+
+.null {
+    @apply text-base-content/40 italic;
+}
+
+.link-cell {
+    @apply text-info;
+}
+
+.current td {
+    @apply bg-base-200;
+}
+
+.selected td {
+    @apply bg-primary/10;
+}
+
+.added td {
+    @apply bg-success/5;
+}
+
+.deleted td {
+    @apply text-error/60 line-through;
+}
+
+td.changed {
+    @apply bg-warning/20 text-warning;
+}
+
+td.cursor {
+    @apply overflow-visible outline -outline-offset-1 outline-base-content/50;
+}
+
+:host(:focus) td.cursor {
+    @apply outline-2 -outline-offset-2 outline-primary;
+}
+
+:host(:focus) td.cursor:not(.changed) {
+    @apply bg-primary/20;
+}
+
+/* Overflow is open for the editor, so long text is cut by the cell only when it is closed. */
+td.cursor:not(:has(sdb-cell-editor)) {
+    @apply overflow-hidden;
+}
+
+.open-link {
+    @apply absolute inset-y-0 right-1 my-auto hidden size-5 place-items-center rounded bg-base-300 text-info hover:bg-info hover:text-info-content;
+}
+
+.number .open-link {
+    @apply right-auto left-1;
+}
+
+.link-cell:hover .open-link,
+:host(:focus) .cursor .open-link {
+    @apply grid;
+}
+
+.detail > td {
+    @apply h-auto overflow-visible p-0 whitespace-normal;
+}

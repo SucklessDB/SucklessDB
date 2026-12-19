@@ -5,25 +5,221 @@
 
 
 export const commands = {
-async savePassword(id: string, password: string) : Promise<Result<null, string>> {
+async listConnections() : Promise<Result<SavedConnection[], AppError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("save_password", { id, password }) };
+    return { status: "ok", data: await TAURI_INVOKE("list_connections") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async getPassword(id: string) : Promise<Result<string, string>> {
+/**
+ * Creates a connection when `id` is null. Returns its id.
+ */
+async saveConnection(id: string | null, config: ConnectionConfig, secrets: SecretsInput) : Promise<Result<string, AppError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_password", { id }) };
+    return { status: "ok", data: await TAURI_INVOKE("save_connection", { id, config, secrets }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async connectToDb(id: string) : Promise<Result<DatabaseDefinitionBase, string>> {
+async deleteConnection(id: string) : Promise<Result<null, AppError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("connect_to_db", { id }) };
+    return { status: "ok", data: await TAURI_INVOKE("delete_connection", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Tries what is in the form. Secrets left out are taken from the saved connection `id`.
+ */
+async testConnection(id: string | null, config: ConnectionConfig, secrets: SecretsInput, trustedHost: string | null) : Promise<Result<ServerInfo, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("test_connection", { id, config, secrets, trustedHost }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async connect(id: string, trustedHost: string | null) : Promise<Result<ServerInfo, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("connect", { id, trustedHost }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async disconnect(id: string) : Promise<Result<null, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("disconnect", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async loadCatalog(at: DatabaseRef) : Promise<Result<Catalog, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("load_catalog", { at }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async objectDefinition(at: DatabaseRef, object: ObjectRef) : Promise<Result<string, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("object_definition", { at, object }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The statements `apply_schema_change` would run.
+ */
+async previewSchemaChange(at: DatabaseRef, change: SchemaChange) : Promise<Result<string[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("preview_schema_change", { at, change }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async applySchemaChange(at: DatabaseRef, change: SchemaChange) : Promise<Result<Catalog, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("apply_schema_change", { at, change }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async fetchRows(at: DatabaseRef, selection: RowSelection, offset: number, limit: number) : Promise<Result<RowPage, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("fetch_rows", { at, selection, offset, limit }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Null when counting would take too long.
+ */
+async countRows(at: DatabaseRef, selection: RowSelection) : Promise<Result<number | null, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("count_rows", { at, selection }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The statements `apply_changes` would run.
+ */
+async previewChanges(at: DatabaseRef, changes: TableChanges[]) : Promise<Result<string[], AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("preview_changes", { at, changes }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async applyChanges(at: DatabaseRef, changes: TableChanges[]) : Promise<Result<null, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("apply_changes", { at, changes }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * With `write` unset only reports what would be copied.
+ */
+async copyRows(from: DatabaseRef, to: DatabaseRef, request: CopyRequest, write: boolean) : Promise<Result<CopySummary, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("copy_rows", { from, to, request, write }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Runs one statement. `run_id` is chosen by the caller, so it can cancel before the answer comes.
+ * With `read_only` a statement that writes after all fails with the `readOnly` error.
+ */
+async runQuery(at: DatabaseRef, runId: string, sql: string, limit: number, readOnly: boolean) : Promise<Result<QueryResult, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("run_query", { at, runId, sql, limit, readOnly }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async cancelQuery(at: DatabaseRef, runId: string) : Promise<Result<null, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cancel_query", { at, runId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * How the server would answer a statement. With `measure` it runs, but cannot write anything.
+ */
+async explainQuery(at: DatabaseRef, runId: string, sql: string, measure: boolean) : Promise<Result<QueryPlan, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("explain_query", { at, runId, sql, measure }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * For the preview and the clipboard.
+ */
+async exportText(at: DatabaseRef, request: ExportRequest) : Promise<Result<string, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("export_text", { at, request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Asks where to save and remembers the answer, so the window itself can never say where to write.
+ * Returns the name of the file, or null when the user changed their mind.
+ */
+async chooseExportFile(name: string, extension: string) : Promise<Result<string | null, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("choose_export_file", { name, extension }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Writes the file chosen by `choose_export_file`, once. Writes next to it first, so a failed export
+ * never replaces a good file. Returns the row count.
+ */
+async exportFile(at: DatabaseRef, request: ExportRequest) : Promise<Result<number, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("export_file", { at, request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async readSettings() : Promise<Result<SettingsFile, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("read_settings") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async writeSettings(text: string) : Promise<Result<null, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("write_settings", { text }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -37,12 +233,285 @@ async connectToDb(id: string) : Promise<Result<DatabaseDefinitionBase, string>> 
 
 /** user-defined constants **/
 
-export const CONNECTION_FILE_NAME = "connections.json" as const;
+
 
 /** user-defined types **/
 
-export type DatabaseDefinitionBase = { name: string; is_production: boolean; db_type: DatabaseType; host: string; port: number; username: string; database_name: string }
+/**
+ * Everything a command can fail with. The frontend decides what to show by `kind`.
+ */
+export type AppError = 
+/**
+ * The server could not be reached, or the connection broke.
+ */
+{ kind: "connection"; message: string } | 
+/**
+ * The database refused a statement.
+ */
+{ kind: "query"; message: string; detail: string | null; hint: string | null; position: number | null } | 
+/**
+ * A statement wanted to write where only reading was allowed.
+ */
+{ kind: "readOnly"; message: string } | 
+/**
+ * An SSH host we have not seen before. The user has to confirm the fingerprint.
+ */
+{ kind: "unknownHost"; host: string; port: number; fingerprint: string } | 
+/**
+ * A row changed or disappeared since it was read.
+ */
+{ kind: "conflict"; message: string } | { kind: "cancelled" } | { kind: "invalid"; message: string } | { kind: "storage"; message: string }
+/**
+ * What one database holds, read in one go when it is opened.
+ */
+export type Catalog = { 
+/**
+ * Names in this schema are shown without it.
+ */
+defaultSchema: string; relations: Relation[]; routines: Routine[]; triggers: Trigger[] }
+export type CellChange = { column: string; 
+/**
+ * What the user saw. Saving fails when the row no longer holds it.
+ */
+old: string | null; new: string | null }
+export type Column = { name: string; typeName: string; kind: ValueKind; nullable: boolean; default: string | null; 
+/**
+ * Filled in by the server: identity, auto increment or generated.
+ */
+generated: boolean; 
+/**
+ * Allowed values of an enum type.
+ */
+options: string[] }
+/**
+ * A column as typed in the structure editor. Type and default are SQL.
+ */
+export type ColumnSpec = { name: string; typeName: string; nullable: boolean; default: string | null }
+/**
+ * A saved connection. Secrets live in the system keychain, never here.
+ * The aliases read files written before the fields were renamed.
+ */
+export type ConnectionConfig = { name: string; isProduction: boolean; dbType: DatabaseType; host: string; port: number; username: string; 
+/**
+ * Database used to reach the server. May be empty.
+ */
+databaseName: string; tls?: TlsConfig; ssh?: SshConfig | null }
+export type CopyRequest = { rows: CopyRows; onExisting: OnExisting; 
+/**
+ * Also copy rows the copied ones point to, when the target does not have them.
+ */
+includeLinked: boolean }
+/**
+ * Which rows of the source table to copy.
+ */
+export type CopyRows = { kind: "keys"; relation: ObjectName; keys: string[][] } | { kind: "matching"; selection: RowSelection }
+export type CopyStep = { relation: ObjectName; 
+/**
+ * False for rows brought along because another one points to them.
+ */
+requested: boolean; added: number; 
+/**
+ * Exists in the target with other values.
+ */
+different: number; identical: number }
+export type CopySummary = { 
+/**
+ * In the order they are written: rows others point to come first.
+ */
+steps: CopyStep[]; 
+/**
+ * Rows that will be written.
+ */
+writes: number; 
+/**
+ * Linked rows the target lacks. The copy is refused while there are any.
+ */
+missingLinks: number }
+/**
+ * One database of one connected server.
+ */
+export type DatabaseRef = { connection: string; database: string }
 export type DatabaseType = "MySQL" | "PostgreSQL"
+export type ExportFormat = { kind: "csv"; separator: string; header: boolean } | { kind: "sql"; table: string; createTable: boolean }
+export type ExportRequest = { source: ExportSource; format: ExportFormat; 
+/**
+ * Stop after this many rows. Used by the preview.
+ */
+limit: number | null }
+export type ExportSource = 
+/**
+ * Read again from the server, so it is not limited to what the grid has loaded.
+ */
+{ kind: "table"; selection: RowSelection } | 
+/**
+ * Run again, read-only. For results that were cut.
+ */
+{ kind: "query"; sql: string } | 
+/**
+ * Rows the frontend already has.
+ */
+{ kind: "rows"; columns: ResultColumn[]; rows: ((string | null)[])[] }
+export type ForeignKey = { name: string; columns: string[]; target: ObjectName; targetColumns: string[]; onDelete: OnDelete }
+export type Index = { name: string; 
+/**
+ * Column names, or expressions for functional indexes.
+ */
+columns: string[]; unique: boolean; primary: boolean }
+export type NewValue = { column: string; value: string | null }
+export type ObjectName = { schema: string; name: string }
+/**
+ * Points at one object, for reading its definition or dropping it.
+ */
+export type ObjectRef = { kind: "table"; name: ObjectName } | { kind: "view"; name: ObjectName; materialized: boolean } | { kind: "routine"; name: ObjectName; routine: RoutineKind; arguments: string } | { kind: "trigger"; name: string; table: ObjectName }
+/**
+ * What happens to a row when the one it points to is deleted.
+ */
+export type OnDelete = "no action" | "restrict" | "cascade" | "set null" | "set default"
+export type OnExisting = "keep" | "overwrite"
+/**
+ * Rows and times are totals of all repetitions.
+ */
+export type PlanStep = { depth: number; 
+/**
+ * `Full scan`, `Index`, `Join`, or the server's own name for less common ones.
+ */
+name: string; target: string; 
+/**
+ * The table this step reads.
+ */
+table: string | null; 
+/**
+ * All of the table, or all of one of its indexes.
+ */
+wholeTable: boolean; 
+/**
+ * What the index was searched for.
+ */
+condition: string | null; 
+/**
+ * Checked on every row read.
+ */
+filter: string | null; expectedRows: number | null; rows: number | null; 
+/**
+ * For a join the pairs it compared, when it had to try them out.
+ */
+rowsRead: number | null; loops: number | null; 
+/**
+ * Without the steps under it.
+ */
+ownMs: number | null }
+/**
+ * How the server answers a query, the same for every kind of server.
+ */
+export type QueryPlan = { 
+/**
+ * From the last step to the first ones, each above those it takes rows from.
+ */
+steps: PlanStep[]; 
+/**
+ * The query really ran. Otherwise everything is an estimate.
+ */
+measured: boolean; elapsedMs: number | null; 
+/**
+ * What the server answered, for other tools.
+ */
+source: string }
+/**
+ * What one statement from the SQL editor returned.
+ */
+export type QueryResult = { 
+/**
+ * Empty when the statement returns no rows, such as an update.
+ */
+columns: ResultColumn[]; rows: ((string | null)[])[]; 
+/**
+ * Rows returned or changed. Larger than `rows` when the result was cut.
+ */
+total: number; elapsedMs: number }
+export type Relation = { name: ObjectName; kind: RelationKind; 
+/**
+ * From the server's statistics. `None` when it has never counted.
+ */
+estimatedRows: number | null; columns: Column[]; indexes: Index[]; foreignKeys: ForeignKey[]; 
+/**
+ * Columns that identify one row: the primary key, or a unique index without nulls.
+ * Empty means rows cannot be edited.
+ */
+rowKey: string[] }
+export type RelationKind = "table" | "view" | "materializedView"
+export type ResultColumn = { name: string; typeName: string; kind: ValueKind }
+export type Routine = { name: ObjectName; kind: RoutineKind; 
+/**
+ * Argument types. Tells overloaded PostgreSQL functions apart.
+ */
+arguments: string; returns: string | null }
+export type RoutineKind = "function" | "procedure"
+/**
+ * An edit of one row. `key` holds the values of the relation's `row_key`, in that order.
+ */
+export type RowChange = { kind: "update"; key: string[]; cells: CellChange[] } | 
+/**
+ * Columns left out get their default.
+ */
+{ kind: "insert"; values: NewValue[] } | { kind: "delete"; key: string[] }
+export type RowPage = { columns: ResultColumn[]; rows: ((string | null)[])[]; hasMore: boolean; elapsedMs: number }
+/**
+ * Which rows of a table: shared by the grid, the row count and the export.
+ */
+export type RowSelection = { relation: ObjectName; 
+/**
+ * As typed: `status = paid and total > 50`, or any text to look for.
+ */
+filter: string; sort: Sort | null }
+export type SavedConnection = { id: string; config: ConnectionConfig }
+export type SchemaChange = { kind: "createTable"; name: ObjectName; columns: ColumnSpec[]; primaryKey: string[]; foreignKeys: ForeignKey[] } | { kind: "renameTable"; table: ObjectName; to: string } | { kind: "addColumn"; table: ObjectName; column: ColumnSpec } | { kind: "alterColumn"; table: ObjectName; name: string; column: ColumnSpec } | { kind: "dropColumn"; table: ObjectName; name: string } | { kind: "createIndex"; table: ObjectName; name: string; columns: string[]; unique: boolean } | { kind: "dropIndex"; table: ObjectName; name: string } | { kind: "addForeignKey"; table: ObjectName; key: ForeignKey } | { kind: "dropForeignKey"; table: ObjectName; name: string } | { kind: "dropObject"; object: ObjectRef } | 
+/**
+ * A view, routine or trigger written as SQL: a new one, or a new version of `replaces`.
+ */
+{ kind: "saveObject"; replaces: ObjectRef | null; sql: string }
+/**
+ * Secrets as typed in the form. `None` keeps what is already stored.
+ */
+export type SecretsInput = { password: string | null; sshPassword: string | null; sshPassphrase: string | null }
+export type ServerInfo = { version: string; databases: string[] }
+/**
+ * The file the user writes settings in. Only the frontend knows what they mean.
+ */
+export type SettingsFile = { path: string; 
+/**
+ * Null when there is no file yet.
+ */
+text: string | null }
+export type Sort = { column: string; descending: boolean }
+export type SshConfig = { host: string; port: number; username: string; keyFile: string | null }
+export type TableChanges = { relation: ObjectName; rows: RowChange[] }
+export type TlsConfig = { mode: TlsMode; 
+/**
+ * PEM file with the authority to trust, next to the system ones.
+ */
+caFile: string | null }
+export type TlsMode = "disable" | 
+/**
+ * Encrypt when the server can, without checking its certificate.
+ */
+"prefer" | 
+/**
+ * Always encrypt, without checking the certificate.
+ */
+"require" | 
+/**
+ * Always encrypt and check the certificate and host name.
+ */
+"verify"
+export type Trigger = { name: string; table: ObjectName; 
+/**
+ * The function it calls. PostgreSQL only.
+ */
+function: ObjectName | null }
+/**
+ * How a value behaves in the grid: alignment, editing and filtering.
+ */
+export type ValueKind = "number" | "boolean" | "temporal" | "json" | "binary" | "text"
 
 /** tauri-specta globals **/
 

@@ -1,7 +1,14 @@
-<div class="toast toast-end toast-bottom">
-    @for(toast of toasts(); track toast.id) {
-    <div [ngClass]="['alert', 'main', toast.type]" animate.leave="leaving">
-        <span>{{ toast.message }}</span>
-    </div>
+<div class="toast toast-center toast-bottom z-50 mb-8" role="status">
+    @for (toast of toasts(); track toast.id) {
+        <button
+            type="button"
+            [ngClass]="['alert', 'max-w-xl py-2 text-left text-[13px] whitespace-pre-line', toast.type]"
+            animate.leave="leaving"
+            title="Dismiss"
+            (mousedown)="$event.preventDefault()"
+            (click)="dismiss(toast.id)"
+        >
+            {{ toast.message }}
+        </button>
     }
 </div>

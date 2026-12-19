@@ -1,0 +1,104 @@
+@let connection = config();
+<div class="flex h-[46px] flex-none border-b border-base-content/10 buttons:pl-[76px]" data-tauri-drag-region>
+    <div class="@container min-w-0 flex-1">
+        <button
+            type="button"
+            class="flex size-full items-center gap-2.5 px-3.5 text-left hover:bg-base-300 buttons:pl-2"
+            title="Switch connection or database"
+            (click)="commands.paletteOpen.set(true)"
+        >
+            <sdb-logo class="@max-[110px]:hidden" />
+            <span class="grid min-w-0 flex-1 leading-tight">
+                <span class="truncate font-medium" [class.text-error]="connection?.isProduction">{{ connection?.name }}</span>
+                <span class="truncate text-[13px] text-base-content/60">{{ databaseName() }}</span>
+            </span>
+            <kbd class="kbd kbd-sm @max-[180px]:hidden">{{ 'mod+k' | keys }}</kbd>
+        </button>
+    </div>
+</div>
+
+<div
+    #list
+    class="group flex-1 overflow-auto py-2 text-[13px] outline-none"
+    tabindex="0"
+    role="listbox"
+    aria-label="Database objects"
+    (focusin)="onEntered()"
+    (keydown)="onKeydown($event)"
+>
+    @for (row of rows(); track $index) {
+        <div
+            class="group/row flex h-7 items-center gap-2 px-3.5 aria-selected:bg-base-300 group-focus:aria-selected:bg-primary/20"
+            role="option"
+            [class]="row.kind === 'section' ? 'text-base-content/60 not-first:mt-2' : 'font-mono'"
+            [class.text-primary]="isActive(row)"
+            [attr.aria-selected]="$index === selected()"
+            [attr.aria-expanded]="row.kind === 'section' ? row.open : null"
+            [title]="row.kind === 'item' ? row.name : ''"
+            (click)="onClick($event, $index, row)"
+            (auxclick)="onMiddleClick($event, row)"
+        >
+            @if (row.kind === 'section') {
+                {{ row.title }}
+                <svg
+                    class="w-2 flex-none"
+                    [class.-rotate-90]="!row.open"
+                    viewBox="0 0 8 5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.2"
+                    aria-hidden="true"
+                >
+                    <path d="M1 1l3 3 3-3" />
+                </svg>
+                <span class="ml-auto font-mono text-base-content/50" [class]="row.section === 'database' ? '' : 'group-hover/row:hidden'">
+                    {{ row.open ? '' : row.count }}
+                </span>
+                @if (row.section !== 'database') {
+                    <button
+                        type="button"
+                        class="ml-auto hidden size-5 place-items-center rounded text-base leading-none group-hover/row:grid hover:bg-base-content/15"
+                        tabindex="-1"
+                        [title]="'New ' + row.section + ('new' | shortcut: true)"
+                        [attr.aria-label]="'New ' + row.section"
+                        (click)="create(row.section); $event.stopPropagation()"
+                    >
+                        +
+                    </button>
+                }
+            } @else {
+                <span class="flex-1 truncate">{{ row.name }}</span>
+                <span class="max-w-[45%] flex-none truncate text-base-content/50" [class]="row.section === 'table' ? 'group-hover/row:hidden' : ''">
+                    {{ row.detail }}
+                </span>
+                @if (row.section === 'table') {
+                    <button
+                        type="button"
+                        class="hidden size-5 place-items-center rounded group-hover/row:grid hover:bg-base-content/15"
+                        tabindex="-1"
+                        [title]="'Edit structure' + ('edit' | shortcut: true)"
+                        [attr.aria-label]="'Edit structure of ' + row.name"
+                        (click)="edit(row); $event.stopPropagation()"
+                    >
+                        <svg class="size-3" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M8 1.5l2.5 2.5L4 10.5l-3 .5.5-3z" />
+                        </svg>
+                    </button>
+                }
+            }
+        </div>
+    }
+    @let database = workspace.database();
+    @if (database && !database.catalog()) {
+        @if (database.loadError(); as error) {
+            <div class="grid justify-items-start gap-2 px-3.5 py-2">
+                <p class="whitespace-pre-line text-error" role="alert">{{ error }}</p>
+                <button type="button" class="btn btn-sm" (click)="database.reloadCatalog()">Try again</button>
+            </div>
+        } @else {
+            <div class="flex items-center gap-2 px-3.5 py-2 text-base-content/60">
+                <span class="loading loading-spinner loading-xs text-primary"></span> Reading the structure
+            </div>
+        }
+    }
+</div>

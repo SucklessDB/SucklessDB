@@ -19,11 +19,15 @@
                 "minWidth": 900,
                 "minHeight": 800,
                 "resizable": true,
-                "fullscreen": false
+                "fullscreen": false,
+                "titleBarStyle": "Overlay",
+                "hiddenTitle": true,
+                "trafficLightPosition": { "x": 16, "y": 21 }
             }
         ],
         "security": {
-            "csp": null
+            "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'none'",
+            "dangerousDisableAssetCspModification": ["style-src"]
         }
     },
     "bundle": {

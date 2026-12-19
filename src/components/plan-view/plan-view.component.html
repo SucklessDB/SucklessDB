@@ -1,0 +1,75 @@
+@let measured = plan().measured;
+@let columns = measured ? 'grid-cols-[minmax(0,1fr)_110px_150px]' : 'grid-cols-[minmax(0,1fr)_130px]';
+
+<div class="grid flex-none gap-1 px-4 py-3.5">
+    <div class="flex items-baseline gap-4">
+        @if (plan().elapsedMs; as elapsed) {
+            <span class="text-lg font-medium whitespace-nowrap">{{ elapsed | duration }}</span>
+        }
+        <p class="select-text" [class.text-warning]="verdict().isProblem">{{ verdict().text }}</p>
+    </div>
+    @if (note(); as note) {
+        <p class="text-[13px] text-base-content/60">{{ note }}</p>
+    }
+</div>
+<div class="grid h-8 flex-none items-center border-y border-base-content/10 px-4 text-[13px] text-base-content/50" [class]="columns">
+    <span>Step</span>
+    <span class="text-right">{{ measured ? 'Rows' : 'Expected rows' }}</span>
+    @if (measured) {
+        <span class="text-right">Own time</span>
+    }
+</div>
+<div
+    #list
+    class="group/plan min-h-0 flex-1 overflow-auto outline-none"
+    role="listbox"
+    aria-label="Plan"
+    tabindex="0"
+    (keydown)="onKeydown($event)"
+>
+    @for (step of plan().steps; track $index) {
+        @let isSelected = $index === selected();
+        @let isOpen = isSelected && opened();
+        <div
+            class="border-b border-base-content/5 not-aria-selected:hover:bg-base-200 aria-selected:bg-base-200 group-focus/plan:aria-selected:bg-primary/15"
+            role="option"
+            [attr.aria-selected]="isSelected"
+            (click)="onClick($index)"
+        >
+            <div class="grid min-h-8 items-center px-4 py-1.5" [class]="columns">
+                <div class="min-w-0" [style.padding-left.px]="step.depth * 18">
+                    <div class="truncate" [title]="step.target">
+                        <span [class]="isWasteful(step) ? 'font-medium text-warning' : ''">{{ step.name }}</span>
+                        <span class="ml-2 font-mono text-[13px] text-base-content/70">{{ step.target }}</span>
+                    </div>
+                    @if (step.filter && !isOpen) {
+                        <div class="truncate font-mono text-[13px] text-base-content/50">filter: {{ step.filter }}</div>
+                    }
+                </div>
+                <span class="text-right font-mono text-[13px]">{{ count(keptBy(step)) }}</span>
+                @if (measured) {
+                    <span class="flex items-center justify-end gap-3 font-mono text-[13px]">
+                        @if (step.ownMs !== null) {
+                            <span class="h-1 w-12 rounded-full bg-base-content/10">
+                                <span
+                                    class="block h-1 rounded-full"
+                                    [class]="isWasteful(step) ? 'bg-warning' : 'bg-base-content/40'"
+                                    [style.width.%]="share(step)"
+                                ></span>
+                            </span>
+                            <span class="w-[66px] text-right whitespace-nowrap">{{ step.ownMs | duration }}</span>
+                        }
+                    </span>
+                }
+            </div>
+            @if (isOpen) {
+                <dl class="grid grid-cols-[110px_minmax(0,1fr)] gap-y-1 pr-4 pb-3 text-[13px]" [style.padding-left.px]="16 + step.depth * 18">
+                    @for (detail of details(step); track detail.label) {
+                        <dt class="text-base-content/50">{{ detail.label }}</dt>
+                        <dd class="font-mono break-words select-text">{{ detail.value }}</dd>
+                    }
+                </dl>
+            }
+        </div>
+    }
+</div>

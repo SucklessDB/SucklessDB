@@ -1,27 +1,20 @@
-import type { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { Router, type Routes } from '@angular/router';
 import { ConnectionsComponent } from '@/routes/connections/connections.component';
-import { connectionsGuard } from '@/routes/connections/connections.guard';
+import { WorkspaceService } from '@/services/workspace.service';
+
+const connected = () => !!inject(WorkspaceService).session() || inject(Router).parseUrl('/connections');
 
 export const routes: Routes = [
+    { path: 'connections', component: ConnectionsComponent },
     {
-        component: ConnectionsComponent,
-        path: 'connections',
-        canActivate: [connectionsGuard],
-        canActivateChild: [connectionsGuard],
-        children: [
-            {
-                loadComponent: () => import('@/routes/connection-detail/connection-detail.component').then(m => m.ConnectionDetailComponent),
-                path: ':connection',
-            },
-        ],
-    },
-    {
+        path: 'database',
+        canActivate: [connected],
         loadComponent: () => import('@/routes/database/database.component').then(m => m.DatabaseComponent),
-        path: 'database/:id',
     },
     {
-        path: '**',
-        redirectTo: 'connections',
-        pathMatch: 'full',
+        path: 'settings',
+        loadComponent: () => import('@/routes/settings/settings.component').then(m => m.SettingsComponent),
     },
+    { path: '**', redirectTo: 'connections', pathMatch: 'full' },
 ];

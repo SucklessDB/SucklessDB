@@ -1,5 +1,164 @@
-<div class="flex flex-row">
-    <connections-list [connections]="connections()" static></connections-list>
+<header
+    class="flex h-[46px] flex-none items-center gap-3 border-b border-base-content/10 bg-base-200 px-5 *:pointer-events-none buttons:pl-[84px]"
+    data-tauri-drag-region
+>
+    <sdb-logo />
+    <h1 class="text-base font-medium">SucklessDB</h1>
+</header>
 
-    <router-outlet></router-outlet>
+<ng-template #form let-connection>
+    <connection-form
+        [connection]="connection"
+        [error]="formError()"
+        (saved)="save($event)"
+        (cancelled)="fold()"
+        (deleted)="unroll('delete')"
+    />
+</ng-template>
+
+<div class="flex min-h-0 flex-1 flex-col overflow-auto p-2">
+    <div
+        #list
+        class="roomy group flex-none outline-none"
+        tabindex="0"
+        role="listbox"
+        aria-label="Connections"
+        (focusin)="onEntered()"
+        (keydown)="onKeydown($event)"
+    >
+        <div class="connection" role="presentation">
+            <div
+                class="flex h-10 items-center gap-3 rounded-field px-3 text-base-content/60 not-aria-selected:hover:bg-base-200 hover:text-base-content aria-selected:text-base-content"
+                role="option"
+                [attr.aria-selected]="selectedId() === NEW"
+                (pointermove)="point(NEW)"
+                (click)="activate(NEW)"
+            >
+                <svg class="w-6 flex-none" viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-dasharray="2 2" aria-hidden="true">
+                    <path d="M1.5 5v6a10.5 4 0 0 0 21 0V5" />
+                    <ellipse cx="12" cy="5" rx="10.5" ry="4" />
+                </svg>
+                <span class="flex-1 font-medium" [class.opacity-0]="isEditing(NEW)">New connection</span>
+                <span class="font-mono text-[13px] text-base-content/50" [class.invisible]="isEditing(NEW)">{{ 'new' | shortcut }}</span>
+            </div>
+            @if (isEditing(NEW)) {
+                <ng-container [ngTemplateOutlet]="form" />
+            }
+        </div>
+
+        @for (connection of service.connections(); track connection.id) {
+            @let config = connection.config;
+            @let isSelected = connection.id === selectedId();
+            @let attempt = attemptOf(connection);
+            <div class="connection" role="presentation">
+                <div
+                    class="flex h-10 items-center gap-3 rounded-field px-3 text-base-content/75 not-aria-selected:hover:bg-base-200 aria-selected:text-base-content"
+                    role="option"
+                    [title]="config.isProduction ? 'Production' : ''"
+                    [attr.aria-selected]="isSelected"
+                    (pointermove)="point(connection.id)"
+                    (click)="activate(connection.id)"
+                >
+                    @if (attempt?.state === 'connecting') {
+                        <span class="loading loading-spinner loading-sm w-6 text-primary"></span>
+                    } @else {
+                        <svg
+                            class="w-6 flex-none"
+                            [class]="config.isProduction ? 'text-error' : 'text-success'"
+                            viewBox="0 0 24 16"
+                            fill="currentColor"
+                            aria-hidden="true"
+                        >
+                            <path opacity=".5" d="M1 5v6a11 4.5 0 0 0 22 0V5" />
+                            <ellipse cx="12" cy="5" rx="11" ry="4.5" />
+                        </svg>
+                    }
+                    <span class="w-56 truncate font-medium" [class.opacity-0]="isEditing(connection.id)">{{ config.name }}</span>
+                    <span
+                        class="min-w-0 flex-1 truncate font-mono text-[13px] text-base-content/50"
+                        [class.invisible]="isEditing(connection.id)"
+                    >
+                        {{ config.host }}
+                        @if (config.ssh; as ssh) {
+                            <span class="text-base-content/35">via {{ ssh.host }}</span>
+                        }
+                    </span>
+                    @if (unsaved(connection); as unsaved) {
+                        <span class="text-[13px] text-warning">{{ unsaved }}</span>
+                    }
+                    @if (workspace.sessions()[connection.id]) {
+                        <span class="text-[13px] text-primary">connected</span>
+                    } @else if (!isEditing(connection.id) && workspace.savedTabCount(connection.id); as tabs) {
+                        <span class="text-[13px] text-base-content/50">{{ plural(tabs, 'tab') }}</span>
+                    }
+                    @if (isSelected && !unrolled()) {
+                        <button
+                            type="button"
+                            class="-mx-2 rounded px-2 py-0.5 font-mono text-[13px] text-base-content/50 hover:bg-base-content/15 hover:text-base-content"
+                            tabindex="-1"
+                            title="Edit"
+                            aria-label="Edit"
+                            (click)="unroll('form'); $event.stopPropagation()"
+                        >
+                            {{ ('edit' | shortcut) || 'edit' }}
+                        </button>
+                    }
+                </div>
+
+                @if (isEditing(connection.id)) {
+                    <ng-container [ngTemplateOutlet]="form" [ngTemplateOutletContext]="{ $implicit: connection }" />
+                } @else if (isSelected && unrolled() === 'delete') {
+                    <form class="flex flex-wrap items-center gap-2 py-2 pl-12" (ngSubmit)="delete(connection)" (keydown.escape)="fold()">
+                        <p class="mr-2">
+                            Delete the saved connection {{ config.name }}? The database stays.
+                            @if (unsaved(connection); as unsaved) {
+                                <span class="text-warning">You will lose {{ unsaved }}.</span>
+                            }
+                        </p>
+                        <button class="btn btn-error" sdbAutofocus>Delete connection</button>
+                        <button type="button" class="btn btn-ghost" (click)="fold()">Cancel</button>
+                        @if (formError(); as error) {
+                            <p class="w-full text-error" role="alert">{{ error }}</p>
+                        }
+                    </form>
+                }
+                @if (attempt && failure(attempt); as message) {
+                    <div class="flex flex-wrap items-center gap-2 py-2 pl-12" role="alert">
+                        <p class="mr-2 max-w-2xl whitespace-pre-line text-error">{{ message }}</p>
+                        <button type="button" class="btn" (click)="connector.connect(connection)">Try again</button>
+                        <button type="button" class="btn btn-ghost" (click)="unroll('form')">Edit</button>
+                    </div>
+                }
+                @if (attempt && unknownHost(attempt); as host) {
+                    <div class="grid justify-items-start gap-2 py-2 pl-12" role="alert">
+                        <p>First time connecting to the SSH host {{ host.host }}:{{ host.port }}. Check that this is its fingerprint:</p>
+                        <code class="rounded-field bg-base-200 px-2 py-1 select-text">{{ host.fingerprint }}</code>
+                        <div class="flex gap-2">
+                            <button type="button" class="btn btn-primary" (click)="connector.connect(connection, host.fingerprint)">
+                                Trust and connect
+                            </button>
+                            <button type="button" class="btn btn-ghost" (click)="fold()">Cancel</button>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+
+    @if (!unrolled()) {
+        <button
+            type="button"
+            class="group/keys m-auto flex flex-col items-center gap-5 p-8 text-base-content/60 hover:text-base-content"
+            aria-label="Open commands"
+            (click)="commands.paletteOpen.set(true)"
+        >
+            <span class="flex gap-3 text-5xl font-medium text-base-content">
+                <span class="keycap">{{ mod }}</span>
+                <span class="keycap">K</span>
+            </span>
+            <span>Search or run any command</span>
+        </button>
+    }
 </div>
+
+<sdb-status-bar class="h-8 flex-none" />

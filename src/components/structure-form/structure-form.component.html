@@ -1,0 +1,103 @@
+<div>
+    <div class="mt-0.5 mb-2 grid gap-3 rounded-field bg-base-200 p-3 text-[13px]">
+        @if (asksToDrop()) {
+            <p>
+                Drop {{ label() }} {{ part().name }}?
+                @if (part().kind === 'column') {
+                    <span class="text-base-content/60">Its values will be deleted.</span>
+                }
+            </p>
+        } @else {
+            <div class="grid grid-cols-6 gap-3" (keydown.enter)="confirm.submit(); $event.preventDefault()" (keydown.escape)="closed.emit()">
+                @switch (part().kind) {
+                    @case ('table') {
+                        <label class="field col-span-3">
+                            Name <input class="input input-sm" name="name" sdbAutofocus autocomplete="off" [(ngModel)]="name" />
+                        </label>
+                    }
+                    @case ('column') {
+                        <label class="field col-span-2">
+                            Name <input class="input input-sm" name="name" sdbAutofocus autocomplete="off" [(ngModel)]="name" />
+                        </label>
+                        <label class="field col-span-2">
+                            Type <input class="input input-sm" name="type" list="column-types" autocomplete="off" [(ngModel)]="typeName" />
+                        </label>
+                        <datalist id="column-types">
+                            @for (type of types(); track type) {
+                                <option [value]="type"></option>
+                            }
+                        </datalist>
+                        <label class="field col-span-2">
+                            Default
+                            <input
+                                class="input input-sm"
+                                name="default"
+                                placeholder="SQL, such as 0 or now()"
+                                autocomplete="off"
+                                [(ngModel)]="defaultValue"
+                            />
+                        </label>
+                        <sdb-checkbox class="col-span-6" [disabled]="isPrimaryColumn()" [(checked)]="nullable">
+                            Can be empty (NULL)
+                        </sdb-checkbox>
+                    }
+                    @case ('index') {
+                        <label class="field col-span-3">
+                            Columns, separated by commas
+                            <input class="input input-sm" name="columns" sdbAutofocus autocomplete="off" [(ngModel)]="columnList" />
+                        </label>
+                        <label class="field col-span-3">
+                            Name
+                            <input class="input input-sm" name="name" placeholder="Filled in for you" autocomplete="off" [(ngModel)]="name" />
+                        </label>
+                        <sdb-checkbox class="col-span-6" [(checked)]="unique">Unique values only</sdb-checkbox>
+                    }
+                    @case ('foreignKey') {
+                        <label class="field col-span-2">
+                            Column
+                            <select class="select select-sm" name="from" sdbAutofocus [(ngModel)]="fromColumn">
+                                @for (column of freeColumns(); track column) {
+                                    <option [value]="column">{{ column }}</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field col-span-2">
+                            Points to
+                            <select class="select select-sm" name="target" [(ngModel)]="target">
+                                @for (table of targets(); track table.key) {
+                                    <option [value]="table.key">{{ table.label }} ({{ table.column }})</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field col-span-2">
+                            When that row is deleted
+                            <select class="select select-sm" name="onDelete" [(ngModel)]="onDelete">
+                                @for (option of onDeletes; track option) {
+                                    <option [value]="option">{{ option }}</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                }
+            </div>
+        }
+        <sdb-confirm-sql
+            #confirm
+            [action]="action()"
+            [danger]="asksToDrop()"
+            [statements]="preview.statements()"
+            [stale]="!preview.ready()"
+            [dialect]="database().dialect"
+            [confirmName]="database().confirmName()"
+            [steal]="asksToDrop()"
+            [busy]="busy()"
+            [error]="error() ?? preview.error()"
+            (confirmed)="apply()"
+            (cancelled)="closed.emit()"
+        >
+            @if (part().name && !asksToDrop() && !isPrimaryColumn()) {
+                <button extra type="button" class="btn btn-ghost btn-sm ml-auto text-error" (click)="drop()">Drop {{ label() }}</button>
+            }
+        </sdb-confirm-sql>
+    </div>
+</div>

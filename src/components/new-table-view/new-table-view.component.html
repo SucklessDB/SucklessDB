@@ -1,0 +1,97 @@
+<div class="grid max-w-5xl gap-4 p-4 text-[13px]">
+    <label class="field w-72">
+        Table name <input class="input input-sm" name="name" autocomplete="off" spellcheck="false" [(ngModel)]="name" />
+    </label>
+    <datalist id="new-column-types">
+        @for (type of types(); track type) {
+            <option [value]="type"></option>
+        }
+    </datalist>
+    <div class="grid gap-1.5">
+        <div class="new-column text-base-content/60">
+            <span>Column</span><span>Type</span><span>Default</span><span>Points to</span><span>Key</span><span>NULL</span><span></span>
+        </div>
+        @for (column of columns(); track column.id) {
+            <div class="new-column" (keydown.enter)="onEnter($event, $index)">
+                <input
+                    class="input input-sm w-full font-mono text-[13px]"
+                    aria-label="Column name"
+                    autocomplete="off"
+                    spellcheck="false"
+                    data-column-name
+                    sdbAutofocus
+                    #columnName
+                    [value]="column.name"
+                    (input)="update(column.id, { name: columnName.value })"
+                />
+                <input
+                    class="input input-sm w-full font-mono text-[13px]"
+                    aria-label="Type"
+                    list="new-column-types"
+                    autocomplete="off"
+                    #typeName
+                    [value]="column.typeName"
+                    (input)="update(column.id, { typeName: typeName.value })"
+                />
+                <input
+                    class="input input-sm w-full font-mono text-[13px]"
+                    aria-label="Default"
+                    autocomplete="off"
+                    #defaultValue
+                    [value]="column.defaultValue"
+                    (input)="update(column.id, { defaultValue: defaultValue.value })"
+                />
+                <select
+                    class="select select-sm w-full font-mono text-[13px]"
+                    aria-label="Points to"
+                    #target
+                    (change)="pointTo(column, target.value)"
+                >
+                    <option value=""></option>
+                    @for (table of targets(); track table.key) {
+                        <option [value]="table.key" [selected]="table.key === column.target">{{ table.label }}</option>
+                    }
+                </select>
+                <input
+                    type="checkbox"
+                    class="checkbox checkbox-sm checkbox-primary"
+                    aria-label="Primary key"
+                    #primary
+                    [checked]="column.primary"
+                    (change)="update(column.id, { primary: primary.checked })"
+                />
+                <input
+                    type="checkbox"
+                    class="checkbox checkbox-sm checkbox-primary"
+                    aria-label="Can be empty"
+                    #nullable
+                    [checked]="column.nullable && !column.primary"
+                    [disabled]="column.primary"
+                    (change)="update(column.id, { nullable: nullable.checked })"
+                />
+                <button
+                    type="button"
+                    class="btn btn-ghost btn-sm btn-square"
+                    tabindex="-1"
+                    aria-label="Remove column"
+                    (click)="remove(column.id)"
+                >
+                    ×
+                </button>
+            </div>
+        }
+        <button type="button" class="btn btn-ghost btn-sm w-fit" (click)="add()">Add column</button>
+    </div>
+    <sdb-confirm-sql
+        action="Create table"
+        [statements]="preview.statements()"
+        [stale]="!preview.ready()"
+        [dialect]="database().dialect"
+        [confirmName]="database().confirmName()"
+        [steal]="false"
+        [busy]="busy()"
+        [error]="error() ?? preview.error()"
+        (confirmed)="create()"
+        (cancelled)="cancel()"
+    />
+</div>

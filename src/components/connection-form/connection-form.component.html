@@ -1,46 +1,226 @@
-<form [formGroup]="connectionForm">
-    <select-input
-        formControlName="db_type"
-        label="Database Type"
-        [options]="databaseTypeOptions">
-    </select-input>
+<form #root class="grid gap-[12px] px-[14px] pt-[10px] pb-[12px]" autocomplete="off" aria-label="Connection" [formGroup]="form" (ngSubmit)="submit(false)">
+    <!-- Lies exactly over the name in the row above, which the list hides. -->
+    <div class="form-name absolute right-3 bottom-full left-12">
+        <input class="input w-full" type="text" formControlName="name" aria-label="Name" placeholder="Name the connection" sdbAutofocus />
+        @if (problem(form.controls.name); as problem) {
+            <p class="form-error text-error">{{ problem }}</p>
+        }
+    </div>
 
-    <text-input
-        formControlName="name"
-        hideRequiredAsterisk
-        label="Connection Name">
-    </text-input>
+    <div class="grid grid-cols-2 gap-[14px]">
+        <div class="form-group">
+            <label class="form-line">
+                <span>Server</span>
+                <div class="form-value">
+                    <input class="input w-full" type="text" formControlName="host" aria-label="Host" placeholder="Name or address" />
+                    @if (problem(form.controls.host); as problem) {
+                        <p class="form-error text-error">{{ problem }}</p>
+                    }
+                </div>
+                <div class="form-value max-w-[50px]">
+                    <input class="input w-full" type="number" formControlName="port" aria-label="Port" placeholder="Port" />
+                    @if (problem(form.controls.port); as problem) {
+                        <p class="form-error text-error">{{ problem }}</p>
+                    }
+                </div>
+            </label>
+            <label class="form-line">
+                <span>User</span>
+                <div class="form-value">
+                    <input class="input w-full" type="text" formControlName="username" aria-label="User" placeholder="User name" />
+                    @if (problem(form.controls.username); as problem) {
+                        <p class="form-error text-error">{{ problem }}</p>
+                    }
+                </div>
+            </label>
+            <label class="form-line">
+                <span>Password</span>
+                <div class="form-value">
+                    <input
+                        class="input w-full"
+                        type="password"
+                        formControlName="password"
+                        aria-label="Password"
+                        [placeholder]="connection() ? 'Unchanged' : 'If it needs one'"
+                    />
+                </div>
+            </label>
+            <label class="form-line">
+                <span>Database</span>
+                <div class="form-value">
+                    <input
+                        class="input w-full"
+                        type="text"
+                        formControlName="databaseName"
+                        aria-label="Database"
+                        placeholder="All of them"
+                    />
+                </div>
+            </label>
+        </div>
 
-    <text-input
-        formControlName="host"
-        hideRequiredAsterisk
-        label="Host / IP Address">
-    </text-input>
+        <div class="form-group">
+            <div class="form-line">
+                <span>Type</span>
+                <sdb-segmented
+                    label="Type"
+                    plain
+                    [options]="databaseTypes"
+                    [value]="dbType()"
+                    (valueChange)="form.controls.dbType.setValue($event)"
+                />
+            </div>
+            <ng-container formGroupName="tls">
+                <label class="form-line">
+                    <span>Encryption</span>
+                    <div class="form-value">
+                        <select class="select w-full" formControlName="mode" aria-label="Encryption">
+                            @for (mode of tlsModes; track mode.value) {
+                                <option [value]="mode.value">{{ mode.label }}</option>
+                            }
+                        </select>
+                    </div>
+                </label>
+                @if (verifiesTls()) {
+                    <label class="form-line">
+                        <span>CA certificate</span>
+                        <div class="form-value flex gap-1">
+                            <input
+                                class="input w-full"
+                                type="text"
+                                formControlName="caFile"
+                                aria-label="CA certificate"
+                                placeholder="Only if it is not a public one"
+                            />
+                            <button type="button" class="btn" (click)="pickFile('ca')">Choose</button>
+                        </div>
+                    </label>
+                }
+            </ng-container>
+            <label class="form-line cursor-pointer">
+                <span>Production</span>
+                <span class="form-hint">Confirm every write</span>
+                <input type="checkbox" class="toggle toggle-error" aria-label="Production" formControlName="isProduction" />
+            </label>
+            <label class="form-line cursor-pointer">
+                <span>SSH tunnel</span>
+                <span class="form-hint">Go through another server</span>
+                <input type="checkbox" class="toggle toggle-primary" aria-label="SSH tunnel" formControlName="useSsh" />
+            </label>
+        </div>
 
-    <text-input
-        formControlName="port"
-        hideRequiredAsterisk
-        label="Port"
-        type="number"
-    >
-    </text-input>
+        @if (useSsh()) {
+            <ng-container formGroupName="ssh">
+                <div class="form-group">
+                    <label class="form-line">
+                        <span>SSH server</span>
+                        <div class="form-value">
+                            <input
+                                class="input w-full"
+                                type="text"
+                                formControlName="host"
+                                aria-label="SSH host"
+                                placeholder="Name or address"
+                            />
+                            @if (problem(form.controls.ssh.controls.host); as problem) {
+                                <p class="form-error text-error">{{ problem }}</p>
+                            }
+                        </div>
+                    </label>
+                    <label class="form-line">
+                        <span>SSH port</span>
+                        <div class="form-value">
+                            <input class="input w-full" type="number" formControlName="port" aria-label="SSH port" placeholder="Port" />
+                            @if (problem(form.controls.ssh.controls.port); as problem) {
+                                <p class="form-error text-error">{{ problem }}</p>
+                            }
+                        </div>
+                    </label>
+                    <label class="form-line">
+                        <span>SSH user</span>
+                        <div class="form-value">
+                            <input
+                                class="input w-full"
+                                type="text"
+                                formControlName="username"
+                                aria-label="SSH user"
+                                placeholder="User name"
+                            />
+                            @if (problem(form.controls.ssh.controls.username); as problem) {
+                                <p class="form-error text-error">{{ problem }}</p>
+                            }
+                        </div>
+                    </label>
+                </div>
+                <div class="form-group">
+                    <label class="form-line">
+                        <span>SSH password</span>
+                        <div class="form-value">
+                            <input
+                                class="input w-full"
+                                type="password"
+                                formControlName="password"
+                                aria-label="SSH password"
+                                [placeholder]="connection() ? 'Unchanged' : 'If it needs one'"
+                            />
+                        </div>
+                    </label>
+                    <label class="form-line">
+                        <span>Private key</span>
+                        <div class="form-value flex gap-1">
+                            <input
+                                class="input w-full"
+                                type="text"
+                                formControlName="keyFile"
+                                aria-label="Private key"
+                                placeholder="Empty uses the SSH agent"
+                            />
+                            <button type="button" class="btn" (click)="pickFile('key')">Choose</button>
+                        </div>
+                    </label>
+                    <label class="form-line">
+                        <span>Passphrase</span>
+                        <div class="form-value">
+                            <input
+                                class="input w-full"
+                                type="password"
+                                formControlName="passphrase"
+                                aria-label="Key passphrase"
+                                [placeholder]="connection() ? 'Unchanged' : 'If the key has one'"
+                            />
+                        </div>
+                    </label>
+                </div>
+            </ng-container>
+        }
+    </div>
 
-    <text-input
-        formControlName="database_name"
-        hideRequiredAsterisk
-        label="Database Name">
-    </text-input>
-
-    <text-input
-        formControlName="username"
-        hideRequiredAsterisk
-        label="Username">
-    </text-input>
-
-    <text-input
-        formControlName="password"
-        hideRequiredAsterisk
-        label="Password"
-        type="password">
-    </text-input>
+    <div class="flex items-center gap-1">
+        @if (connection()) {
+            <button type="button" class="btn btn-ghost form-quiet text-error" (click)="deleted.emit()">Delete</button>
+        }
+        <div class="min-w-0 flex-1 px-[14px]">
+            @if (error(); as error) {
+                <p class="text-error" role="alert">{{ error }}</p>
+            }
+            @if (test(); as test) {
+                <p
+                    class="flex items-center gap-2"
+                    role="status"
+                    [class.text-error]="test.state === 'failed'"
+                    [class.text-success]="test.state === 'ok'"
+                >
+                    @if (test.state === 'running') {
+                        <span class="loading loading-spinner loading-xs"></span> Connecting
+                    } @else {
+                        {{ test.message }}
+                    }
+                </p>
+            }
+        </div>
+        <button type="button" class="btn btn-ghost form-quiet" title="Esc" (click)="cancelled.emit()">Cancel</button>
+        <button type="button" class="btn btn-ghost form-quiet" [title]="'alt+Enter' | keys" (click)="runTest()">Test</button>
+        <button type="submit" class="btn btn-ghost form-quiet" [title]="'mod+s' | keys">Save</button>
+        <button type="button" class="btn form-main ml-2" [title]="'mod+Enter' | keys" (click)="submit(true)">Connect</button>
+    </div>
 </form>

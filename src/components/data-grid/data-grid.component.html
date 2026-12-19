@@ -1,0 +1,103 @@
+<table class="table-fixed border-separate border-spacing-0 font-mono text-[13px]" [style.width.px]="totalWidth()">
+    <colgroup>
+        @for (width of widths(); track $index) {
+            <col [style.width.px]="width" />
+        }
+    </colgroup>
+    <thead>
+        <tr>
+            @for (column of data().columns(); track $index) {
+                @let sorted = sortOf($index);
+                <th
+                    scope="col"
+                    [class.cursor-pointer]="data().toggleSort"
+                    [attr.aria-sort]="sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : null"
+                    [title]="column.name + ' ' + column.typeName"
+                    (click)="sort($index)"
+                >
+                    {{ column.name }}
+                    <small class="ml-1 text-xs font-normal text-base-content/50">
+                        {{ sorted === 'asc' ? '↑' : sorted === 'desc' ? '↓' : column.typeName }}
+                    </small>
+                    <sdb-resize-handle
+                        [size]="widths()[$index]"
+                        [min]="MIN_WIDTH"
+                        (resized)="resize(column, $event)"
+                        (reset)="fit($index, column)"
+                    />
+                </th>
+            }
+        </tr>
+    </thead>
+    <tbody>
+        <tr class="spacer" [style.height.px]="window().above"></tr>
+        @for (item of rows(); track item.row.id) {
+            @let row = item.row;
+            @let isCurrent = item.index === cursor().row();
+            <tr
+                [class.current]="isCurrent"
+                [class.selected]="isSelected(item.index)"
+                [class.added]="row.state === 'new'"
+                [class.deleted]="row.state === 'deleted'"
+            >
+                @for (column of data().columns(); track $index) {
+                    @let cell = row.cells[$index];
+                    @let isCursor = isCurrent && $index === cursor().column();
+                    @let linked = cell !== null && isLink($index);
+                    <td
+                        [class.cursor]="isCursor"
+                        [class.number]="column.kind === 'number'"
+                        [class.null]="cell === null"
+                        [class.link-cell]="linked"
+                        [class.changed]="row.changed.has($index)"
+                        (click)="onCellClick($event, item.index, $index)"
+                        (dblclick)="edit()"
+                    >
+                        @if (isCursor && editing()) {
+                            <sdb-cell-editor
+                                [value]="cell"
+                                [choices]="choices($index)"
+                                [height]="rowHeight()"
+                                (finished)="finishEdit($event)"
+                                (cancelled)="cancelEdit()"
+                            />
+                        } @else if (row.unset.has($index)) {
+                            <span class="text-base-content/30">default</span>
+                        } @else {
+                            {{ shown(cell) }}
+                        }
+                        @if (linked) {
+                            <button
+                                type="button"
+                                class="open-link"
+                                tabindex="-1"
+                                [title]="'Open the linked row' + ('openLink' | shortcut: true)"
+                                aria-label="Open the linked row"
+                                (click)="openLink($event, item.index, $index)"
+                            >
+                                <svg class="size-2.5" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                                    <path d="M2 8l6-6M3 2h5v5" />
+                                </svg>
+                            </button>
+                        }
+                    </td>
+                }
+            </tr>
+            @if (isCurrent && cursor().detailOpen()) {
+                <tr class="detail">
+                    <td [attr.colspan]="data().columns().length">
+                        <sdb-row-detail
+                            [data]="data()"
+                            [row]="row"
+                            [style.width.px]="viewportWidth()"
+                            (resized)="onDetailResized($event)"
+                            (followed)="followed.emit($event)"
+                            (closed)="focus()"
+                        />
+                    </td>
+                </tr>
+            }
+        }
+        <tr class="spacer" [style.height.px]="window().below"></tr>
+    </tbody>
+</table>

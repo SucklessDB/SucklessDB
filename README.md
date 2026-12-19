@@ -10,7 +10,7 @@ Lightweight, fast and easy to use database client.
 ## Development
 
 1. First install [prerequisites](https://v2.tauri.app/start/prerequisites/) for Tauri development specific fo your OS.
-2. Install required `nodejs` version `v25.4.0` (just type `nvm install`).
+2. Install required `nodejs` version `v24.5.0` (just type `nvm install`).
 3. Make sure you have available [pnpm](https://pnpm.io/installation) package manager.
 4. Clone the repository
 
@@ -25,13 +25,29 @@ cd SucklessDB
 pnpm install
 ```
 
-5. Start development server
+6. Start development server
 
 ```bash
 pnpm dev
 ```
 
 Window with SucklessDB should appear.
+
+## Tests
+
+Tests that talk to a database need the servers from `src-tauri/tests/compose.yaml`, so start Docker first:
+
+```bash
+docker compose -p sdb-test -f src-tauri/tests/compose.yaml up -d --wait
+```
+
+| What | Command |
+| --- | --- |
+| Frontend logic | `pnpm fe:test --watch=false --browsers=ChromeHeadless` |
+| Backend, with both databases and SSH | `cd src-tauri && cargo test -- --include-ignored` |
+| The whole app in Chrome, with the real backend | `pnpm fe:build && pnpm e2e:bridge && pnpm e2e` |
+
+A failed end-to-end step leaves a screenshot in `e2e/failures`.
 
 ---
 
