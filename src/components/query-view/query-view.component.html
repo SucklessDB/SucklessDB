@@ -8,7 +8,7 @@
         [memory]="tab().editorMemory"
         (remembered)="tab().editorMemory = $event"
         (run)="run($event)"
-        (left)="toResults()"
+        (left)="leaveEditor()"
         (focusin)="onEditorEntered()"
     />
     <sdb-resize-handle
@@ -70,6 +70,8 @@
             <sdb-data-grid
                 [data]="shown"
                 [cursor]="shown.cursor"
+                isResult
+                (queryWanted)="focus.focus('editor')"
                 (focusin)="onGridEntered()"
                 (leftEdge)="focus.focus('sidebar')"
                 (topEdge)="focus.focus('editor')"

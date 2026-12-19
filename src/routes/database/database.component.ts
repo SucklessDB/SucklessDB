@@ -115,6 +115,7 @@ export class DatabaseComponent {
                 title: 'Go to the sidebar',
                 group,
                 keys: 's',
+                keysWhileTyping: 'mod+0',
                 quiet: true,
                 action: true,
                 run: () => this.focus.focus('sidebar'),

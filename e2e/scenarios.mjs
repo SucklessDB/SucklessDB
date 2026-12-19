@@ -76,9 +76,7 @@ export function scenarios(dbType, port) {
         await key('Mod+Enter');
     };
     const closeQuery = async () => {
-        await key('Escape');
-        await page.locator('sdb-sql-editor .cm-focused').waitFor({ state: 'detached' });
-        await key('x');
+        await key('Mod+w');
         await page.locator('sdb-query-view').waitFor({ state: 'detached' });
     };
     const filter = async text => {
@@ -506,6 +504,69 @@ export function scenarios(dbType, port) {
         await option(/Live.*connected/).waitFor();
         await key('Shift+X');
         await option(/Live.*connected/).waitFor({ state: 'detached' });
+    });
+
+    test('can be used without leaving the SQL editor', async () => {
+        const inEditor = () => page.waitForFunction(() => !!document.activeElement.closest('.cm-content'));
+        const active = name => page.getByRole('tab', { name, selected: true }).waitFor();
+        await option(/Local/).click();
+        await openTable('customers');
+        const count = await page.getByRole('tab').count();
+        const position = await page.getByRole('tab').evaluateAll(tabs => tabs.findIndex(t => t.ariaSelected === 'true') + 1);
+
+        await key('Mod+t');
+        await inEditor();
+        await type('select nope');
+        await key('Mod+Enter');
+        await page.locator('sdb-query-view').getByRole('alert').waitFor();
+        await key('Escape');
+        await key('Escape');
+        await type(' x');
+        await page.locator('.cm-content').getByText('select nope x').waitFor();
+
+        await key('Mod+a');
+        await type(isPostgres ? 'select pg_sleep(60)' : 'select sleep(60) from orders');
+        await key('Mod+Enter');
+        await page.getByText('Running').waitFor();
+        await key('Escape');
+        await page.getByText('Running').waitFor({ state: 'detached' });
+        await inEditor();
+
+        await key('Mod+a');
+        await type('select id, name from customers');
+        await key('Mod+Enter');
+        await page.locator('sdb-query-view sdb-data-grid').waitFor();
+        for (const back of ['Enter', 'e']) {
+            await key('Escape');
+            await grid().waitFor();
+            await key(back);
+            await inEditor();
+        }
+        await key('Mod+f');
+        await page.locator('[aria-label=Find]:focus').waitFor();
+        await type('NAME');
+        await key('Enter');
+        await page.locator('.cm-searchMatch-selected').getByText('name').waitFor();
+        await key('Escape');
+        await page.getByLabel('Find').waitFor({ state: 'detached' });
+        await inEditor();
+
+        await key(`Mod+${position}`);
+        await active(/^customers/);
+        await key(`Mod+${position + 1}`);
+        await active(/^Query/);
+        await inEditor();
+        await key('Mod+0');
+        await page.locator('sdb-sidebar [role=listbox]:focus').waitFor();
+        await key('Mod+w');
+        await active(/^customers/);
+        assert.equal(await page.getByRole('tab').count(), count);
+        await key('Mod+Shift+T');
+        await active(/^Query/);
+        await page.locator('.cm-content').getByText('select id, name from customers').waitFor();
+        await closeQuery();
+        await key('Shift+)');
+        await option(/Local.*connected/).waitFor();
     });
 
     test('comes back to the same tabs after a restart', async () => {

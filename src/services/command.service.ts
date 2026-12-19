@@ -10,6 +10,8 @@ export interface Command {
     run: (options: RunOptions) => void;
     /** `mod+k`, `shift+x`, `f`. `mod` is Cmd on macOS and Ctrl elsewhere. Only Tab goes with `ctrl`. */
     keys?: string;
+    /** The same for someone writing, where letters belong to the text. */
+    keysWhileTyping?: string;
     hint?: string;
     /** Other words that find it. */
     keywords?: string;
@@ -56,7 +58,7 @@ export class CommandService {
             return;
         }
         if (this.paletteOpen() || (isTyping(event.target) && isForText(keys))) return;
-        const command = this.commands().findLast(c => c.keys === keys);
+        const command = this.commands().findLast(c => c.keys === keys || c.keysWhileTyping === keys);
         if (!command) return;
         event.preventDefault();
         command.run({ newTab: false });

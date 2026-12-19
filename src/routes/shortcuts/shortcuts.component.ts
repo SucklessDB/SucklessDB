@@ -31,7 +31,7 @@ const SECTIONS: Section[] = [
     {
         title: 'Sidebar',
         shortcuts: [
-            [['s'], 'Go to the sidebar'],
+            [['s', 'mod+0'], 'Go to the sidebar'],
             [['Enter'], 'Open'],
             [['mod+Enter'], 'Open in a new tab'],
             [['n'], 'New table, view or whatever is selected'],
@@ -42,13 +42,13 @@ const SECTIONS: Section[] = [
     {
         title: 'Tabs',
         shortcuts: [
-            [['1', '9'], 'Go to a tab'],
+            [['1', 'mod+1'], 'Go to the first tab, and so on up to 9'],
             [['mod+ArrowLeft', 'mod+ArrowRight'], 'Previous and next tab'],
             [['ctrl+shift+Tab', 'ctrl+Tab'], 'The same, also while writing'],
-            [['q'], 'New query'],
+            [['q', 'mod+t'], 'New query'],
             [['n'], 'Same table in another tab'],
-            [['x'], 'Close'],
-            [['shift+t'], 'Reopen the last closed one'],
+            [['x', 'mod+w'], 'Close'],
+            [['shift+t', 'mod+shift+t'], 'Reopen the last closed one'],
             [['d'], 'Switch between data and structure'],
         ],
     },
@@ -77,7 +77,12 @@ const SECTIONS: Section[] = [
         shortcuts: [
             [['mod+Enter'], 'Run the selection or the statement under the cursor'],
             [['mod+shift+Enter'], 'Run everything'],
-            [['mod+.'], 'Cancel'],
+            [['Escape', 'mod+.'], 'Stop the running query'],
+            [['Escape'], 'Go to the results'],
+            [['Enter', 'e'], 'Back from the results to the query'],
+            [['mod+f'], 'Find in the query'],
+            [['mod+g', 'mod+shift+g'], 'Next and previous match'],
+            [['mod+/'], 'Comment out the line'],
         ],
     },
 ];

@@ -22,11 +22,13 @@ import {
 import { defaultKeymap, history, historyField, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
 import { sql } from '@codemirror/lang-sql';
 import { syntaxHighlighting } from '@codemirror/language';
+import { closeSearchPanel, openSearchPanel } from '@codemirror/search';
 import { Compartment, EditorState, type Extension, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, drawSelection, EditorView, keymap } from '@codemirror/view';
 import type { Catalog, DatabaseType } from '@tauri-bindings';
 import { DIALECTS, SQL_COLORS, statementAt, statementsIn } from '@/components/sql-code/sql-language';
 import type { Statement } from '@/models/query-tab';
+import { SEARCH } from './search-panel';
 
 const THEME = EditorView.theme(
     {
@@ -42,6 +44,10 @@ const THEME = EditorView.theme(
             backgroundColor: 'color-mix(in oklab, var(--color-primary) 10%, transparent)',
             borderRadius: '2px',
         },
+        '.cm-panels': { backgroundColor: 'transparent', color: 'inherit' },
+        '.cm-panels-top': { borderBottom: '1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent)' },
+        '.cm-searchMatch': { backgroundColor: 'color-mix(in oklab, var(--color-warning) 25%, transparent)' },
+        '.cm-searchMatch-selected': { backgroundColor: 'color-mix(in oklab, var(--color-warning) 50%, transparent)' },
         '.cm-error': { textDecoration: 'underline wavy var(--color-error)', textUnderlineOffset: '4px' },
         '.cm-tooltip': {
             backgroundColor: 'var(--color-base-300)',
@@ -147,6 +153,10 @@ export class SqlEditorComponent {
         else this.focusWhenReady = true;
     }
 
+    public find() {
+        if (this.view) openSearchPanel(this.view);
+    }
+
     public statements(): Statement[] {
         return this.view ? statementsIn(this.view.state) : [];
     }
@@ -186,6 +196,7 @@ export class SqlEditorComponent {
                     key: 'Escape',
                     run: view => {
                         if (completionStatus(view.state)) return false;
+                        if (closeSearchPanel(view)) return true;
                         this.left.emit();
                         return true;
                     },
@@ -196,6 +207,7 @@ export class SqlEditorComponent {
             drawSelection(),
             closeBrackets(),
             autocompletion({ icons: false }),
+            SEARCH,
             keymap.of([...closeBracketsKeymap, ...historyKeymap, ...defaultKeymap]),
             EditorView.lineWrapping,
             EditorView.contentAttributes.of({ 'aria-label': 'SQL' }),

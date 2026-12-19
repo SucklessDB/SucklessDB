@@ -5,7 +5,7 @@ import { SqlEditorComponent } from '@/components/sql-editor/sql-editor.component
 import { plural } from '@/models/names';
 import type { QueryRun, QueryTab, Statement } from '@/models/query-tab';
 import { summary, writes } from '@/models/sql';
-import { type Command, CommandService } from '@/services/command.service';
+import { type Command, CommandService, showKeys } from '@/services/command.service';
 import { FocusService } from '@/services/focus.service';
 import { SettingsService } from '@/services/settings.service';
 import { DurationPipe } from '@/ui-utils/duration/duration.pipe';
@@ -52,16 +52,22 @@ export class QueryViewComponent {
     protected readonly onEditorEntered = this.focus.register(
         'editor',
         () => this.editor().focus(),
-        () => [
-            { keys: '⌘Enter', label: 'run' },
-            { keys: '⇧⌘Enter', label: 'run all' },
-            { keys: 'Esc', label: 'to results' },
-        ],
+        () => {
+            if (this.tab().runningId()) return [{ keys: 'Esc', label: 'stop' }];
+            return [
+                { keys: showKeys('mod+Enter'), label: 'run' },
+                { keys: showKeys('mod+shift+Enter'), label: 'run all' },
+                this.grid()
+                    ? { keys: 'Esc', label: 'to results' }
+                    : { keys: showKeys('mod+0'), label: 'to the sidebar' },
+            ];
+        },
     );
     protected readonly onGridEntered = this.focus.register(
         'main',
         () => (this.grid() ?? this.editor()).focus(),
         () => [
+            { keys: 'Enter', label: 'to the query' },
             { keys: 'Space', label: 'row detail' },
             { keys: 'Y', label: 'copy' },
         ],
@@ -95,8 +101,11 @@ export class QueryViewComponent {
         this.focus.focus('main');
     }
 
-    protected toResults() {
-        this.focus.focus(this.grid() ? 'main' : 'sidebar');
+    /** Escape stops what runs, then goes to the results. Without any it stays, so nobody is thrown out while writing. */
+    protected leaveEditor() {
+        if (this.tab().runningId()) this.tab().cancel();
+        else if (this.asking()) this.decline();
+        else if (this.grid()) this.focus.focus('main');
     }
 
     protected cut(run: QueryRun): string {
@@ -113,8 +122,17 @@ export class QueryViewComponent {
     private commands(): Command[] {
         const tab = this.tab();
         const group = tab.title();
+        const find: Command = {
+            title: 'Find in the query',
+            group,
+            keys: 'mod+f',
+            keywords: 'search text',
+            action: true,
+            run: () => this.editor().find(),
+        };
         if (tab.runningId()) {
             return [
+                find,
                 {
                     title: 'Cancel the running query',
                     group,
@@ -142,6 +160,7 @@ export class QueryViewComponent {
                 action: true,
                 run: () => this.editor().runAll(),
             },
+            find,
         ];
     }
 }

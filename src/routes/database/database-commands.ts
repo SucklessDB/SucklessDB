@@ -75,8 +75,7 @@ function openTabs(database: OpenDatabase): Command[] {
         keys,
         quiet: true,
         run: () => {
-            // A cell that is being edited keeps its value when the focus leaves it.
-            if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+            finishTyping();
             database.activateNext(step);
         },
     });
@@ -88,7 +87,11 @@ function openTabs(database: OpenDatabase): Command[] {
             hint: 'Open tab',
             quiet: true,
             keys: i < 9 ? String(i + 1) : undefined,
-            run: () => database.activate(tab),
+            keysWhileTyping: i < 9 ? `mod+${i + 1}` : undefined,
+            run: () => {
+                finishTyping();
+                database.activate(tab);
+            },
         };
     });
     if (tabs.length < 2) return tabs;
@@ -219,7 +222,16 @@ function general(database: OpenDatabase, tab: Tab | undefined): Command[] {
         // Typing is committed when a cell loses the focus, so there may be something to save after all.
         add({ title: 'Review changes', keys: 'mod+s', quiet: true, run: () => review(database) });
     }
-    add({ title: 'New query', keys: 'q', keywords: 'sql editor', run: () => database.openQuery() });
+    add({
+        title: 'New query',
+        keys: 'q',
+        keysWhileTyping: 'mod+t',
+        keywords: 'sql editor',
+        run: () => {
+            finishTyping();
+            database.openQuery();
+        },
+    });
     add({ title: 'New table', keywords: 'create add', run: () => database.openNewTable() });
     for (const kind of TEMPLATE_KINDS) {
         add({ title: `New ${kind}`, quiet: true, keywords: 'create add', run: () => database.openNewObject(kind) });
@@ -235,12 +247,25 @@ function general(database: OpenDatabase, tab: Tab | undefined): Command[] {
     add({
         title: 'Reopen closed tab',
         keys: 'shift+t',
+        keysWhileTyping: 'mod+shift+t',
         quiet: true,
         keywords: 'undo restore',
-        run: () => database.reopenClosed(),
+        run: () => {
+            finishTyping();
+            database.reopenClosed();
+        },
     });
     if (tab) {
-        add({ title: 'Close tab', keys: 'x', quiet: true, run: () => database.close(tab) });
+        add({
+            title: 'Close tab',
+            keys: 'x',
+            keysWhileTyping: 'mod+w',
+            quiet: true,
+            run: () => {
+                finishTyping();
+                database.close(tab);
+            },
+        });
         add({ title: 'Close other tabs', quiet: true, run: () => database.closeOthers() });
         const object =
             tab.kind === 'table' ? tab.definition().object : tab.kind === 'definition' ? tab.object : undefined;
@@ -257,8 +282,13 @@ function general(database: OpenDatabase, tab: Tab | undefined): Command[] {
     return commands;
 }
 
-function review(database: OpenDatabase) {
+/** A cell that is being edited keeps its value when the focus leaves it. */
+function finishTyping() {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+}
+
+function review(database: OpenDatabase) {
+    finishTyping();
     if (database.changes.count()) database.panel.set('review');
     else database.notify('No changes to save');
 }

@@ -1,5 +1,6 @@
 import {
     afterNextRender,
+    booleanAttribute,
     ChangeDetectionStrategy,
     Component,
     computed,
@@ -62,6 +63,9 @@ export class DataGridComponent {
     /** The cursor was moved past the first column or the first row. */
     public readonly leftEdge = output<void>();
     public readonly topEdge = output<void>();
+    /** Results cannot be edited, so the keys for that go back to the query instead. */
+    public readonly isResult = input(false, { transform: booleanAttribute });
+    public readonly queryWanted = output<void>();
 
     private readonly editor = viewChild(CellEditorComponent);
     private readonly detail = viewChild(RowDetailComponent);
@@ -265,7 +269,13 @@ export class DataGridComponent {
     }
 
     protected onKeydown(event: KeyboardEvent) {
-        if (event.target !== this.host || !this.data().rowCount()) return;
+        if (event.target !== this.host) return;
+        if (this.isResult() && ['Enter', 'F2', 'e'].includes(keysOf(event))) {
+            event.preventDefault();
+            this.queryWanted.emit();
+            return;
+        }
+        if (!this.data().rowCount()) return;
         if (this.runKey(event)) event.preventDefault();
     }
 

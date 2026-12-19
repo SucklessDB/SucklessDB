@@ -1,23 +1,54 @@
 use tauri::{
-    menu::{Menu, MenuEvent, MenuItem},
+    menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID},
     AppHandle, Manager, Runtime,
 };
 
 const QUIT: &str = "quit";
 
-/// The default menu, except for Quit. The usual one ends the app at once, this one closes the window,
-/// so the page can ask about unsaved changes first.
+/// Like the default menu of Tauri, with two differences. Quit closes the window instead of ending the app
+/// at once, so the page can ask about unsaved changes. And nothing here takes Cmd+W, which closes a tab.
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
-    let menu = Menu::default(app)?;
-    let items = menu.items()?;
-    if let Some(own) = items.first().and_then(|item| item.as_submenu()) {
-        if let Some(last) = own.items()?.len().checked_sub(1) {
-            own.remove_at(last)?;
-        }
-        let title = format!("Quit {}", app.package_info().name);
-        own.append(&MenuItem::with_id(app, QUIT, title, true, Some("Cmd+Q"))?)?;
-    }
-    Ok(menu)
+    let name = app.package_info().name.clone();
+    let separator = || PredefinedMenuItem::separator(app);
+    let own = Submenu::with_items(
+        app,
+        &name,
+        true,
+        &[
+            &PredefinedMenuItem::about(app, None, None)?,
+            &separator()?,
+            &PredefinedMenuItem::services(app, None)?,
+            &separator()?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &separator()?,
+            &MenuItem::with_id(app, QUIT, format!("Quit {name}"), true, Some("Cmd+Q"))?,
+        ],
+    )?;
+    let edit = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &separator()?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+    let view = Submenu::with_items(app, "View", true, &[&PredefinedMenuItem::fullscreen(app, None)?])?;
+    let window = Submenu::with_id_and_items(
+        app,
+        WINDOW_SUBMENU_ID,
+        "Window",
+        true,
+        &[&PredefinedMenuItem::minimize(app, None)?, &PredefinedMenuItem::maximize(app, None)?],
+    )?;
+    let help = Submenu::with_id(app, HELP_SUBMENU_ID, "Help", true)?;
+    Menu::with_items(app, &[&own, &edit, &view, &window, &help])
 }
 
 pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
