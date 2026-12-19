@@ -304,6 +304,53 @@ async fn runs_queries() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the servers from compose.yaml"]
+async fn explains_without_changing_anything() {
+    for db_type in [PostgreSQL, MySQL] {
+        let server = std::sync::Arc::new(fixture(db_type, "explain").await);
+        let database = "sdb_explain";
+        let explain = |sql: &'static str, measure| server.explain(database, "plan", sql, measure);
+        let count = || async { execute(&server, database, "select count(*) from orders").await.rows[0][0].clone() };
+
+        let plan =
+            explain("select o.id from orders o where o.note = 'note 3' order by o.total limit 5;", true).await.unwrap();
+        let scan = plan.steps.iter().find(|s| s.whole_table).unwrap();
+        assert!(plan.measured && plan.elapsed_ms.is_some() && scan.own_ms.is_some());
+        assert_eq!((scan.table.as_deref(), scan.rows, scan.rows_read), (Some("orders"), Some(1.0), Some(30.0)));
+        assert!(scan.filter.as_ref().unwrap().contains("note 3"));
+
+        let plan = explain("select * from orders where id = 3", false).await.unwrap();
+        assert!(!plan.measured && plan.steps.iter().all(|s| !s.whole_table && s.rows.is_none()));
+
+        // Only an estimate works for a write. An open transaction of the editor stays open.
+        execute(&server, database, "begin").await;
+        execute(&server, database, "delete from orders where id = 1").await;
+        let plan = explain("delete from orders where note = 'x'", false).await.unwrap();
+        assert_eq!((plan.steps[0].name.as_str(), plan.steps[0].target.as_str()), ("Delete", "orders"));
+        assert!(plan.steps[1].whole_table && plan.steps[1].depth == 1);
+        assert!(matches!(explain("delete from orders where id = 5", true).await, Err(AppError::Query { .. })));
+        execute(&server, database, "rollback").await;
+        assert_eq!(count().await, cell("30"));
+
+        let Err(AppError::Query { position, .. }) = explain("select nope from orders", true).await else { panic!() };
+        assert_eq!(position, (db_type == PostgreSQL).then_some(8));
+        // A failure must not leave its transaction behind.
+        assert!(explain("select 1", true).await.unwrap().measured);
+
+        let sleep = if db_type == PostgreSQL { "select pg_sleep(60)" } else { "select sleep(60) from orders" };
+        let running = tokio::spawn({
+            let server = server.clone();
+            async move { server.explain(database, "slow", sleep, true).await }
+        });
+        while !running.is_finished() {
+            server.cancel("slow").await.unwrap();
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(running.await.unwrap(), Err(AppError::Cancelled));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the servers from compose.yaml"]
 async fn recovers_a_lost_connection() {
     for db_type in [PostgreSQL, MySQL] {
         let db = "sdb_lost";

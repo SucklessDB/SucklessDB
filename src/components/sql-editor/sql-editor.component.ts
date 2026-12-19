@@ -116,12 +116,17 @@ export class SqlEditorComponent {
     }
 
     public runCurrent() {
-        if (!this.view) return;
+        this.run.emit(this.current());
+    }
+
+    /** The selection, or the statement under the cursor. */
+    public current(): Statement[] {
+        if (!this.view) return [];
         closeCompletion(this.view);
         const { state } = this.view;
         const { from, to, empty, head } = state.selection.main;
         const current = statementAt(state, head);
-        this.run.emit(empty ? (current ? [current] : []) : statementsIn(state, from, to));
+        return empty ? (current ? [current] : []) : statementsIn(state, from, to);
     }
 
     public runAll() {

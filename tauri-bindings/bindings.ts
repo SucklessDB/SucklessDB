@@ -163,6 +163,17 @@ async cancelQuery(at: DatabaseRef, runId: string) : Promise<Result<null, AppErro
 }
 },
 /**
+ * How the server would answer a statement. With `measure` it runs, but cannot write anything.
+ */
+async explainQuery(at: DatabaseRef, runId: string, sql: string, measure: boolean) : Promise<Result<QueryPlan, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("explain_query", { at, runId, sql, measure }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * For the preview and the clipboard.
  */
 async exportText(at: DatabaseRef, request: ExportRequest) : Promise<Result<string, AppError>> {
@@ -336,6 +347,54 @@ export type ObjectName = { schema: string; name: string }
  */
 export type ObjectRef = { kind: "table"; name: ObjectName } | { kind: "view"; name: ObjectName; materialized: boolean } | { kind: "routine"; name: ObjectName; routine: RoutineKind; arguments: string } | { kind: "trigger"; name: string; table: ObjectName }
 export type OnExisting = "keep" | "overwrite"
+/**
+ * Rows and times are totals of all repetitions.
+ */
+export type PlanStep = { depth: number; 
+/**
+ * `Full scan`, `Index`, `Join`, or the server's own name for less common ones.
+ */
+name: string; target: string; 
+/**
+ * The table this step reads.
+ */
+table: string | null; 
+/**
+ * All of the table, or all of one of its indexes.
+ */
+wholeTable: boolean; 
+/**
+ * What the index was searched for.
+ */
+condition: string | null; 
+/**
+ * Checked on every row read.
+ */
+filter: string | null; expectedRows: number | null; rows: number | null; 
+/**
+ * For a join the pairs it compared, when it had to try them out.
+ */
+rowsRead: number | null; loops: number | null; 
+/**
+ * Without the steps under it.
+ */
+ownMs: number | null }
+/**
+ * How the server answers a query, the same for every kind of server.
+ */
+export type QueryPlan = { 
+/**
+ * From the last step to the first ones, each above those it takes rows from.
+ */
+steps: PlanStep[]; 
+/**
+ * The query really ran. Otherwise everything is an estimate.
+ */
+measured: boolean; elapsedMs: number | null; 
+/**
+ * What the server answered, for other tools.
+ */
+source: string }
 /**
  * What one statement from the SQL editor returned.
  */

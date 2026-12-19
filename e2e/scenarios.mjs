@@ -384,6 +384,63 @@ export function scenarios(dbType, port) {
         await closeQuery();
     });
 
+    test('explains why a query is slow', async () => {
+        const plan = page.locator('sdb-plan-view');
+        await db.run(
+            shop,
+            `create table visits as with recursive n as (select 1 as i union all select i + 1 from n where i < 450)
+                select n.i as id, concat('note ', n.i) as note from n cross join (select i from n where i <= 45) x`,
+        );
+        await key('q');
+        await editorFocused();
+        await type("select * from visits where note = 'note 7' order by id");
+        await key('Mod+Shift+E');
+        await plan.getByText('Reads 20,250 rows of visits to keep 45').waitFor();
+        await page.waitForFunction(() => !!document.activeElement.closest('sdb-plan-view'));
+        const step = plan.getByRole('option', { selected: true });
+        await step.getByText('Full scan').waitFor();
+        await step.getByText(/filter: .*note 7/).waitFor();
+        await key('Enter');
+        await step.getByText('Rows read').waitFor();
+        await step.getByText('20,250', { exact: true }).first().waitFor();
+        await key('Escape');
+        await editorFocused();
+
+        await key('Mod+a');
+        await type('select * from orders where id = 5');
+        await key('Mod+Shift+E');
+        await plan.getByText(/No problem here/).waitFor();
+        await key('ArrowUp');
+        await editorFocused();
+        await key('Mod+Enter');
+        await plan.waitFor({ state: 'detached' });
+        await page.getByRole('columnheader', { name: /^note/ }).waitFor();
+
+        await key('Mod+a');
+        await type('delete from visits where id = 1');
+        await key('Mod+Shift+E');
+        await plan.getByText('Queries that write are never run here').waitFor();
+        assert.deepEqual(await db.run(shop, 'select count(*) from visits where id = 1'), [['45']]);
+        await key('Escape');
+        await editorFocused();
+        await key('Mod+a');
+        await type('select nope from visits');
+        await key('Mod+Shift+E');
+        await page.locator('sdb-query-view').getByRole('alert').getByText(/nope/).waitFor();
+        if (isPostgres) await page.locator('.cm-error', { hasText: 'nope' }).waitFor();
+
+        await editorFocused();
+        await key('Mod+a');
+        await type(isPostgres ? 'select pg_sleep(60)' : 'select sleep(60) from orders');
+        await key('Mod+Shift+E');
+        await page.getByText('Running').waitFor();
+        await key('Escape');
+        await page.getByText('Running').waitFor({ state: 'detached' });
+        await editorFocused();
+        await closeQuery();
+        await db.run(shop, 'drop table visits');
+    });
+
     test('changes the structure', async () => {
         await openTable('customers');
         await key('d');
@@ -488,6 +545,29 @@ export function scenarios(dbType, port) {
         await runQuery('delete from orders where id = 2');
         await page.locator('sdb-query-view').getByText('This is production').waitFor();
         await key('Escape');
+        assert.deepEqual(await db.run(shop, 'select count(*) from orders where id = 2'), [['1']]);
+    });
+
+    test('runs nothing on production to explain it until asked again', async () => {
+        const plan = page.locator('sdb-plan-view');
+        await page.locator('sdb-sql-editor .cm-content').click();
+        await key('Mod+a');
+        await type('select * from orders where total > 5');
+        await key('Mod+Shift+E');
+        await plan.getByText(/Estimate only, as this is production/).waitFor();
+        assert.equal(await plan.getByText('Own time').count(), 0);
+        await key('Mod+Shift+E');
+        await plan.getByText('Own time').waitFor();
+        await key('Escape');
+        await editorFocused();
+        await key('Mod+a');
+        await type('delete from orders where id = 2');
+        for (let i = 0; i < 2; i++) {
+            await key('Mod+Shift+E');
+            await plan.getByText('Queries that write are never run here').waitFor();
+            await key('Escape');
+            await editorFocused();
+        }
         assert.deepEqual(await db.run(shop, 'select count(*) from orders where id = 2'), [['1']]);
     });
 

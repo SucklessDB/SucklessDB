@@ -10,6 +10,7 @@ pub mod dialect;
 pub mod export;
 pub mod filter;
 pub mod mysql;
+pub mod plan;
 pub mod postgres;
 pub mod tls;
 

@@ -23,6 +23,7 @@ pub fn get_builder<R: Runtime>() -> Builder<R> {
         rows::copy_rows,
         query::run_query,
         query::cancel_query,
+        query::explain_query,
         export::export_text,
         export::export_file,
         settings::read_settings,

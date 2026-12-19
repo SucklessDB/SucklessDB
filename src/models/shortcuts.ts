@@ -41,6 +41,7 @@ export const SHORTCUTS = {
 
     runQuery: { keys: ['mod+Enter'], places: ['query', 'definition'] },
     runScript: { keys: ['mod+shift+Enter'], places: ['query'] },
+    explainQuery: { keys: ['mod+shift+e'], places: ['query'] },
     cancelQuery: { keys: ['mod+.'], places: ['query'] },
     findInQuery: { keys: ['mod+f'], places: ['query'] },
 } as const satisfies Record<string, Shortcut>;

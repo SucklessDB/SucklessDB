@@ -15,7 +15,7 @@ use tokio::{
 };
 
 use crate::{
-    db::{browse, catalog, changes, copy, ddl, export::Exporter, CancelHandle, Collector, Connection, Endpoint},
+    db::{browse, catalog, changes, copy, ddl, export::Exporter, plan, CancelHandle, Collector, Connection, Endpoint},
     error::{AppError, AppResult},
     secrets::Secrets,
     shared_types::{
@@ -23,6 +23,7 @@ use crate::{
         change::{CopyRequest, CopySummary, SchemaChange, TableChanges},
         connection::{ConnectionConfig, DatabaseType, ServerInfo},
         export::{ExportRequest, ExportSource},
+        plan::QueryPlan,
         rows::{QueryResult, ResultColumn, Row, RowPage, RowSelection},
     },
     tunnel::Tunnel,
@@ -41,6 +42,8 @@ enum Lane {
     Count,
     /// Belongs to the SQL editor, so `set`, temporary tables and open transactions behave as expected.
     Query,
+    /// Its own transactions must not end one that is open in the SQL editor.
+    Plan,
 }
 
 #[derive(Default)]
@@ -82,7 +85,12 @@ pub struct Server {
     slots: Mutex<Slots>,
     catalogs: RwLock<HashMap<String, Arc<Catalog>>>,
     /// Statements from the SQL editor that can be cancelled, by the id the frontend gave them.
-    running: Mutex<HashMap<String, CancelHandle>>,
+    running: Mutex<HashMap<String, Running>>,
+}
+
+struct Running {
+    handle: CancelHandle,
+    cancelled: bool,
 }
 
 impl Server {
@@ -163,15 +171,40 @@ impl Server {
 
     pub async fn run(&self, database: &str, run_id: &str, sql: &str, limit: u32) -> AppResult<QueryResult> {
         let mut conn = self.lease(database, Lane::Query).await?;
-        self.running.lock().await.insert(run_id.to_owned(), conn.cancel_handle());
+        self.started(run_id, &conn).await;
         let result = run_statement(&mut conn, sql, limit).await;
-        self.running.lock().await.remove(run_id);
+        self.ended(run_id).await;
         result
+    }
+
+    pub async fn explain(&self, database: &str, run_id: &str, sql: &str, measure: bool) -> AppResult<QueryPlan> {
+        let catalog = self.catalog(database).await?;
+        let mut conn = self.lease(database, Lane::Plan).await?;
+        self.started(run_id, &conn).await;
+        let plan = plan::explain(&mut conn, &catalog, sql, measure).await;
+        // MySQL answers with what it measured until then, as if that were everything.
+        if self.ended(run_id).await {
+            return Err(AppError::Cancelled);
+        }
+        plan
+    }
+
+    async fn started(&self, run_id: &str, conn: &Connection) {
+        let running = Running { handle: conn.cancel_handle(), cancelled: false };
+        self.running.lock().await.insert(run_id.to_owned(), running);
+    }
+
+    /// Says whether it was cancelled.
+    async fn ended(&self, run_id: &str) -> bool {
+        self.running.lock().await.remove(run_id).is_some_and(|r| r.cancelled)
     }
 
     /// Does nothing when the statement has already finished.
     pub async fn cancel(&self, run_id: &str) -> AppResult<()> {
-        let handle = self.running.lock().await.get(run_id).cloned();
+        let handle = self.running.lock().await.get_mut(run_id).map(|running| {
+            running.cancelled = true;
+            running.handle.clone()
+        });
         match handle {
             Some(handle) => handle.cancel().await,
             None => Ok(()),

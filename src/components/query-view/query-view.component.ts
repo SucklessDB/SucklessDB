@@ -1,6 +1,16 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal, viewChild } from '@angular/core';
+import {
+    ChangeDetectionStrategy,
+    Component,
+    computed,
+    DestroyRef,
+    inject,
+    input,
+    signal,
+    viewChild,
+} from '@angular/core';
 import { ConfirmSqlComponent } from '@/components/confirm-sql/confirm-sql.component';
 import { DataGridComponent } from '@/components/data-grid/data-grid.component';
+import { PlanViewComponent } from '@/components/plan-view/plan-view.component';
 import { SqlEditorComponent } from '@/components/sql-editor/sql-editor.component';
 import { plural } from '@/models/names';
 import type { QueryRun, QueryTab, Statement } from '@/models/query-tab';
@@ -21,6 +31,7 @@ import { ResizeHandleComponent } from '@/ui-utils/resize-handle/resize-handle.co
         ConfirmSqlComponent,
         DataGridComponent,
         DurationPipe,
+        PlanViewComponent,
         ResizeHandleComponent,
         ShortcutPipe,
         SqlEditorComponent,
@@ -35,6 +46,8 @@ export class QueryViewComponent {
 
     private readonly editor = viewChild.required(SqlEditorComponent);
     private readonly grid = viewChild(DataGridComponent);
+    private readonly plan = viewChild(PlanViewComponent);
+    private readonly destroyRef = inject(DestroyRef);
 
     protected readonly summary = summary;
     protected readonly plural = plural;
@@ -45,9 +58,25 @@ export class QueryViewComponent {
     protected readonly asking = signal<Statement[] | undefined>(undefined);
     protected readonly askingSql = computed(() => this.asking()?.map(s => s.sql));
     protected readonly errorAt = computed(() => {
+        const explanation = this.tab().explanation();
         const run = this.tab().run();
-        const position = run?.error()?.position;
-        return run && position !== undefined ? run.offset + position : undefined;
+        const position = explanation ? explanation.error?.position : run?.error()?.position;
+        const offset = explanation ? explanation.statement.offset : run?.offset;
+        return offset !== undefined && position !== undefined ? offset + position : undefined;
+    });
+
+    protected readonly explainHint = computed(() => {
+        const keys = this.commands.shown('explainQuery', true);
+        return keys ? `, or ${keys} to see how the database would do it` : '';
+    });
+    /** Why the plan was not measured. */
+    protected readonly planNote = computed(() => {
+        const explanation = this.tab().explanation();
+        if (!explanation?.plan || explanation.plan.measured) return '';
+        if (explanation.measure) return 'Estimate only. This server cannot measure a query.';
+        if (writes(explanation.statement.sql)) return 'Estimate only. Queries that write are never run here.';
+        const keys = this.commands.shown('explainQuery', true) || 'Explaining it';
+        return `Estimate only, as this is production. ${keys} again runs the query and measures it.`;
     });
 
     protected readonly onEditorEntered = this.focus.register(
@@ -58,20 +87,22 @@ export class QueryViewComponent {
             return [
                 { keys: this.commands.shown('runQuery', true), label: 'run' },
                 { keys: this.commands.shown('runScript', true), label: 'run all' },
-                this.grid()
-                    ? { keys: 'Esc', label: 'to results' }
+                { keys: this.commands.shown('explainQuery', true), label: 'explain' },
+                this.grid() || this.plan()
+                    ? { keys: 'Esc', label: this.plan() ? 'to the plan' : 'to results' }
                     : { keys: this.commands.shown('goToSidebar', true), label: 'to the sidebar' },
             ];
         },
     );
     protected readonly onGridEntered = this.focus.register(
         'main',
-        () => (this.grid() ?? this.editor()).focus(),
-        () => [
-            { keys: 'Enter', label: 'to the query' },
-            { keys: this.commands.shown('rowDetail'), label: 'row detail' },
-            { keys: this.commands.shown('copy'), label: 'copy' },
-        ],
+        () => (this.plan() ?? this.grid() ?? this.editor()).focus(),
+        () =>
+            this.plan()?.hints() ?? [
+                { keys: 'Enter', label: 'to the query' },
+                { keys: this.commands.shown('rowDetail'), label: 'row detail' },
+                { keys: this.commands.shown('copy'), label: 'copy' },
+            ],
     );
 
     constructor() {
@@ -106,7 +137,21 @@ export class QueryViewComponent {
     protected leaveEditor() {
         if (this.tab().runningId()) this.tab().cancel();
         else if (this.asking()) this.decline();
-        else if (this.grid()) this.focus.focus('main');
+        else if (this.grid() || this.plan()) this.focus.focus('main');
+    }
+
+    /** Measuring runs the query, so production is asked for twice and writes are never measured. */
+    protected async explain() {
+        const tab = this.tab();
+        const [statement] = this.editor().current();
+        if (!statement || tab.runningId()) return;
+        this.asking.set(undefined);
+        const last = tab.explanation();
+        const isAgain = !!last?.plan && last.statement.sql === statement.sql;
+        const { isProduction } = tab.database.connection.config;
+        await tab.explain(statement, !writes(statement.sql) && (!isProduction || isAgain));
+        const isHere = !this.destroyRef.destroyed && this.focus.region() !== 'sidebar';
+        if (isHere && tab.explanation()?.plan) this.focus.focus('main');
     }
 
     protected cut(run: QueryRun): string {
@@ -160,6 +205,14 @@ export class QueryViewComponent {
                 keywords: 'execute all',
                 action: true,
                 run: () => this.editor().runAll(),
+            },
+            {
+                title: 'Explain query',
+                group,
+                shortcut: 'explainQuery',
+                keywords: 'plan slow scan index analyze performance',
+                action: true,
+                run: () => this.explain(),
             },
             find,
         ];
