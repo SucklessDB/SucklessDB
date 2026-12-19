@@ -32,7 +32,6 @@ export function statementsIn(state: EditorState, from = 0, to = state.doc.length
 }
 
 /** The statement the cursor is in, or the one before it. */
-export function statementAt(state: EditorState, position: number): Statement | undefined {
-    const all = statementsIn(state);
+export function statementAt(all: readonly Statement[], position: number): Statement | undefined {
     return all.findLast(s => s.offset <= position) ?? all[0];
 }

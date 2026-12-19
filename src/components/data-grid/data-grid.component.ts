@@ -172,7 +172,7 @@ export class DataGridComponent {
         const lines = Array.from({ length: last - first + 1 }, (_, i) =>
             this.data()
                 .row(first + i)
-                .cells.map(c => c ?? '')
+                .cells.map(c => pasteable(c ?? ''))
                 .join('\t'),
         );
         this.clipboard.copy(lines.join('\n'), `Copied ${lines.length} rows`);
@@ -410,4 +410,9 @@ export class DataGridComponent {
     }
 
     protected readonly MIN_WIDTH = MIN_WIDTH;
+}
+
+/** Spreadsheets split cells at tabs and line ends, unless they are in quotes. */
+function pasteable(cell: string): string {
+    return /[\t\r\n"]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell;
 }

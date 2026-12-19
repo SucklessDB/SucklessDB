@@ -177,7 +177,7 @@ export class ExportPanelComponent {
 
     private async loadPreview(request: ExportRequest) {
         try {
-            const text = await call(commands.exportText(this.database().ref, { ...request, limit: PREVIEW_ROWS }));
+            const text = await call(commands.exportText(this.database().ref, previewOf(request)));
             if (request !== this.request()) return;
             this.preview.set(text.trimEnd());
             this.error.set(undefined);
@@ -198,4 +198,10 @@ export class ExportPanelComponent {
             this.busy.set(false);
         }
     }
+}
+
+/** Selected rows are sent to the backend, and the preview needs only a few of them. */
+function previewOf({ source, format }: ExportRequest): ExportRequest {
+    const few = source.kind === 'rows' ? { ...source, rows: source.rows.slice(0, PREVIEW_ROWS) } : source;
+    return { source: few, format, limit: PREVIEW_ROWS };
 }

@@ -1,4 +1,4 @@
-import type { DatabaseType } from '@tauri-bindings';
+import type { DatabaseType, TlsMode } from '@tauri-bindings';
 
 export interface ParsedUrl {
     dbType: DatabaseType;
@@ -7,30 +7,67 @@ export interface ParsedUrl {
     username: string;
     password: string;
     databaseName: string;
+    /** Left out when the address does not say. */
+    tls?: { mode: TlsMode };
 }
 
 export const DEFAULT_PORTS: Record<DatabaseType, number> = { PostgreSQL: 5432, MySQL: 3306 };
 
-const URL_PATTERN =
-    /^(postgres(?:ql)?|mysql|mariadb):\/\/(?:([^:@/]*)(?::([^@]*))?@)?([^:/?#]+)(?::(\d+))?(?:\/([^?#]*))?/i;
+const TYPES: Record<string, DatabaseType> = {
+    'postgres:': 'PostgreSQL',
+    'postgresql:': 'PostgreSQL',
+    'mysql:': 'MySQL',
+    'mariadb:': 'MySQL',
+};
 
-/** Reads `postgres://user:password@host:5432/database`. */
+/** Names of both servers, in lower case and with dashes. */
+const TLS_MODES: Record<string, TlsMode> = {
+    disable: 'disable',
+    disabled: 'disable',
+    allow: 'prefer',
+    prefer: 'prefer',
+    preferred: 'prefer',
+    require: 'require',
+    required: 'require',
+    'verify-ca': 'verify',
+    'verify-full': 'verify',
+    'verify-identity': 'verify',
+};
+
+/** Reads `postgres://user:password@host:5432/database?sslmode=require`. */
 export function parseConnectionUrl(text: string): ParsedUrl | undefined {
-    const match = text.trim().match(URL_PATTERN);
-    if (!match) return;
-    const [, scheme, username, password, host, port, database] = match;
-    const dbType = /^postgres/i.test(scheme) ? 'PostgreSQL' : 'MySQL';
+    const url = parse(text.trim());
+    const dbType = TYPES[url?.protocol ?? ''];
+    if (!url?.hostname || !dbType) return;
+    const mode = url.searchParams.get('sslmode') ?? url.searchParams.get('ssl-mode') ?? '';
+    const tls = TLS_MODES[mode.toLowerCase().replaceAll('_', '-')];
     return {
         dbType,
-        host,
-        port: port ? Number(port) : DEFAULT_PORTS[dbType],
-        username: decode(username),
-        password: decode(password),
-        databaseName: decode(database),
+        host: decode(url.hostname.replace(/^\[|\]$/g, '')),
+        port: url.port ? Number(url.port) : DEFAULT_PORTS[dbType],
+        username: decode(url.username),
+        password: decode(url.password),
+        databaseName: decode(url.pathname.slice(1)),
+        ...(tls && { tls: { mode: tls } }),
     };
 }
 
-function decode(text = ''): string {
+function parse(text: string): URL | undefined {
+    // Passwords are often pasted as they are, though these characters would end the address.
+    const escaped = text.replace(/^([a-z]+:\/\/[^:@/?#]*:)(.*)(?=@)/i, (_, start, password) => {
+        return start + password.replace(/[/?#]/g, encodeURIComponent);
+    });
+    for (const address of [text, escaped]) {
+        try {
+            return new URL(address);
+        } catch {
+            // Not an address, or only once it is escaped.
+        }
+    }
+    return;
+}
+
+function decode(text: string): string {
     try {
         return decodeURIComponent(text);
     } catch {

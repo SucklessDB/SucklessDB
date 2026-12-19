@@ -20,6 +20,7 @@ import { messageOf } from '@/services/backend';
 import { type Command, CommandService, showKeys } from '@/services/command.service';
 import { ConnectionsService } from '@/services/connections.service';
 import { type Attempt, ConnectorService } from '@/services/connector.service';
+import { disconnectCommand } from '@/services/disconnect-command';
 import { FocusService } from '@/services/focus.service';
 import { IS_MAC } from '@/services/platform';
 import { WorkspaceService } from '@/services/workspace.service';
@@ -219,20 +220,9 @@ export class ConnectionsComponent {
                 action: true,
                 run: () => this.unroll('delete'),
             },
-            ...(this.workspace.sessions()[selected.id] ? [this.disconnectCommand(selected)] : []),
+            ...(this.workspace.sessions()[selected.id] ? [disconnectCommand(this.workspace, selected, name)] : []),
             ...own,
         ];
-    }
-
-    private disconnectCommand(connection: SavedConnection): Command {
-        return {
-            title: `Disconnect ${connection.config.name}`,
-            group: 'Commands',
-            shortcut: 'disconnect',
-            keywords: 'close',
-            action: true,
-            run: () => this.workspace.disconnect(connection.id),
-        };
     }
 
     private openNew() {

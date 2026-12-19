@@ -9,6 +9,7 @@ import {
     input,
     model,
     output,
+    signal,
     untracked,
 } from '@angular/core';
 import { autocompletion, closeCompletion } from '@codemirror/autocomplete';
@@ -26,8 +27,9 @@ import { editorSetup, errorMark } from './editor-setup';
 
 /** Shows which statement Cmd+Enter would run, when there is more than one. */
 const CURRENT_STATEMENT = EditorView.decorations.compute(['doc', 'selection'], state => {
-    if (!state.selection.main.empty || statementsIn(state).length < 2) return Decoration.none;
-    const statement = statementAt(state, state.selection.main.head);
+    if (!state.selection.main.empty) return Decoration.none;
+    const statements = statementsIn(state);
+    const statement = statements.length > 1 ? statementAt(statements, state.selection.main.head) : undefined;
     if (!statement) return Decoration.none;
     const { offset, sql } = statement;
     return Decoration.set(Decoration.mark({ class: 'cm-statement' }).range(offset, offset + sql.length));
@@ -69,33 +71,34 @@ export class SqlEditorComponent {
     public readonly left = output<void>();
 
     private readonly language = new Compartment();
-    private view?: EditorView;
+    /** A signal, as what has to be shown can be there sooner than the editor. */
+    private readonly view = signal<EditorView | undefined>(undefined);
     private focusWhenReady = false;
 
     constructor() {
         const destroyRef = inject(DestroyRef);
         afterNextRender(() => {
             const view = new EditorView({ state: this.createState(), parent: this.host });
-            this.view = view;
+            this.view.set(view);
             if (this.focusWhenReady) view.focus();
             destroyRef.onDestroy(() => view.destroy());
         });
         destroyRef.onDestroy(() => {
-            const memory = this.memory();
-            if (this.view && memory) memory.state = this.view.state.toJSON({ history: historyField });
+            const [memory, view] = [this.memory(), this.view()];
+            if (view && memory) memory.state = view.state.toJSON({ history: historyField });
         });
         effect(() => {
             const language = this.createLanguage();
-            this.view?.dispatch({ effects: this.language.reconfigure(language) });
+            this.view()?.dispatch({ effects: this.language.reconfigure(language) });
         });
         effect(() => {
             const position = this.errorAt();
-            this.view?.dispatch({ effects: setError.of(position) });
+            this.view()?.dispatch({ effects: setError.of(position) });
         });
         // Text set from outside, such as by cancelling an edit.
         effect(() => {
             const text = this.sql();
-            const view = this.view;
+            const view = this.view();
             if (view && text !== view.state.doc.toString()) {
                 view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
             }
@@ -103,16 +106,19 @@ export class SqlEditorComponent {
     }
 
     public focus() {
-        if (this.view) this.view.focus();
+        const view = untracked(this.view);
+        if (view) view.focus();
         else this.focusWhenReady = true;
     }
 
     public find() {
-        if (this.view) openSearchPanel(this.view);
+        const view = this.view();
+        if (view) openSearchPanel(view);
     }
 
     public statements(): Statement[] {
-        return this.view ? statementsIn(this.view.state) : [];
+        const view = this.view();
+        return view ? statementsIn(view.state) : [];
     }
 
     public runCurrent() {
@@ -121,16 +127,18 @@ export class SqlEditorComponent {
 
     /** The selection, or the statement under the cursor. */
     public current(): Statement[] {
-        if (!this.view) return [];
-        closeCompletion(this.view);
-        const { state } = this.view;
+        const view = this.view();
+        if (!view) return [];
+        closeCompletion(view);
+        const { state } = view;
         const { from, to, empty, head } = state.selection.main;
-        const current = statementAt(state, head);
+        const current = statementAt(statementsIn(state), head);
         return empty ? (current ? [current] : []) : statementsIn(state, from, to);
     }
 
     public runAll() {
-        if (this.view) closeCompletion(this.view);
+        const view = this.view();
+        if (view) closeCompletion(view);
         this.run.emit(this.statements());
     }
 

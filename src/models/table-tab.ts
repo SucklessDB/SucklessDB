@@ -1,4 +1,4 @@
-import { computed, signal, untracked } from '@angular/core';
+import { computed, linkedSignal, signal, untracked } from '@angular/core';
 import {
     commands,
     type ObjectName,
@@ -58,14 +58,22 @@ export class TableTab implements GridData {
         this.name = signal(name);
     }
 
-    /** Its SQL. Read again whenever the structure changes. */
-    public readonly definition = computed(() => {
+    public readonly object = computed<ObjectRef>(() => {
         const relation = this.relation();
-        const object: ObjectRef =
-            !relation || relation.kind === 'table'
-                ? { kind: 'table', name: this.name() }
-                : { kind: 'view', name: this.name(), materialized: relation.kind === 'materializedView' };
-        return untracked(() => new DefinitionTab(this.database, this.title(), object));
+        return !relation || relation.kind === 'table'
+            ? { kind: 'table', name: this.name() }
+            : { kind: 'view', name: this.name(), materialized: relation.kind === 'materializedView' };
+    });
+
+    /** Its SQL. Read again whenever the structure changes, but what is being written stays. */
+    public readonly definition = linkedSignal<ObjectRef, DefinitionTab>({
+        source: this.object,
+        computation: (object, previous) =>
+            untracked(() => {
+                const before = previous?.value;
+                const draft = before?.saving() ? undefined : before?.draft();
+                return new DefinitionTab(this.database, this.title(), object, draft);
+            }),
     });
 
     public get selection(): RowSelection {
@@ -264,9 +272,7 @@ export class TableTab implements GridData {
         if (values.some(v => v === null || v === undefined)) return;
         return {
             relation: key.target,
-            filter: key.targetColumns
-                .map((target, i) => `${target} = ${filterValue(values[i] as string)}`)
-                .join(' and '),
+            filter: key.targetColumns.map((target, i) => condition(target, values[i])).join(' and '),
             label: `${displayName(key.target, this.database.catalog())} ${values.join(', ')}`,
         };
     }
@@ -280,9 +286,7 @@ export class TableTab implements GridData {
                 .flatMap(key => {
                     const values = key.targetColumns.map(c => row.cells[relation.columns.findIndex(x => x.name === c)]);
                     if (values.some(v => v === null || v === undefined)) return [];
-                    const filter = key.columns
-                        .map((c, i) => `${c} = ${filterValue(values[i] as string)}`)
-                        .join(' and ');
+                    const filter = key.columns.map((c, i) => condition(c, values[i])).join(' and ');
                     return [{ relation: other.name, filter, label: displayName(other.name, this.database.catalog()) }];
                 }),
         );
@@ -302,8 +306,13 @@ export class TableTab implements GridData {
     }
 }
 
-/** Plain when it can be, quoted when it would be read as something else. */
-export function filterValue(value: string): string {
+/** One condition of a filter. Names and values are quoted only when they would be read as something else. */
+export function condition(column: string, value: Cell): string {
+    const name = /^[\p{L}\p{N}_$]+$/u.test(column) ? column : `"${column}"`;
+    return value === null ? `${name} is null` : `${name} = ${filterValue(value)}`;
+}
+
+function filterValue(value: string): string {
     return /^[\w.@:-]+$/.test(value) ? value : `'${value.replaceAll("'", "''")}'`;
 }
 

@@ -14,6 +14,7 @@ import { plural } from '@/models/names';
 import type { Tab } from '@/models/open-database';
 import { ClipboardService } from '@/services/clipboard.service';
 import { type Command, CommandService } from '@/services/command.service';
+import { disconnectCommand } from '@/services/disconnect-command';
 import { FocusService } from '@/services/focus.service';
 import { SettingsService } from '@/services/settings.service';
 import { WorkspaceService } from '@/services/workspace.service';
@@ -104,6 +105,7 @@ export class DatabaseComponent {
 
     private commands(): Command[] {
         const database = this.database();
+        const connection = this.workspace.session()?.connection;
         const group = 'Commands';
         const own: Command[] = [
             {
@@ -130,23 +132,9 @@ export class DatabaseComponent {
                 action: true,
                 run: () => this.workspace.refreshDatabases(),
             },
-            this.disconnectCommand(),
+            ...(connection ? [{ ...disconnectCommand(this.workspace, connection), quiet: !!database }] : []),
         ];
         return database ? [...databaseCommands(database, this.focus, this.clipboard), ...own] : own;
-    }
-
-    private disconnectCommand(): Command {
-        const unsaved = this.workspace.unsavedCount(this.workspace.session()?.connection.id ?? '');
-        return {
-            title: unsaved ? `Disconnect and lose ${plural(unsaved, 'unsaved change')}` : 'Disconnect',
-            group: 'Commands',
-            // Not by a single key when it would throw work away.
-            shortcut: unsaved ? undefined : 'disconnect',
-            quiet: !!this.database(),
-            action: true,
-            keywords: 'close',
-            run: () => this.workspace.disconnect(),
-        };
     }
 
     /** Escape closes the nearest thing, then walks to the sidebar and home. */

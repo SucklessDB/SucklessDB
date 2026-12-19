@@ -43,6 +43,7 @@ export class QuitGuardComponent {
     constructor() {
         if (!isTauri()) return;
         getCurrentWindow().onCloseRequested(event => {
+            this.workspace.write();
             if (!this.unsaved()) return;
             event.preventDefault();
             if (!this.asking()) this.hadFocus = document.activeElement;

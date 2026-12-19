@@ -1,9 +1,19 @@
-import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
+import {
+    ChangeDetectionStrategy,
+    Component,
+    computed,
+    effect,
+    inject,
+    input,
+    linkedSignal,
+    signal,
+} from '@angular/core';
 import { commands } from '@tauri-bindings';
 import { ConfirmSqlComponent } from '@/components/confirm-sql/confirm-sql.component';
 import { plural } from '@/models/names';
 import type { OpenDatabase } from '@/models/open-database';
 import { call, messageOf } from '@/services/backend';
+import { previewed } from '@/services/previewed';
 import { ToastService } from '@/ui-utils/toast/toast.service';
 
 /** Every unsaved edit as SQL. Saving runs exactly what is shown, all of it or nothing. */
@@ -16,11 +26,12 @@ import { ToastService } from '@/ui-utils/toast/toast.service';
             <h2 class="font-medium">Save {{ count() }} to {{ database().name }}</h2>
             <sdb-confirm-sql
                 action="Save changes"
-                [statements]="statements()"
+                [statements]="preview.statements()"
+                [stale]="!preview.ready()"
                 [dialect]="database().dialect"
                 [confirmName]="database().confirmName()"
                 [busy]="saving()"
-                [error]="error()"
+                [error]="error() ?? preview.error()"
                 (confirmed)="save()"
                 (cancelled)="database().panel.set(undefined)"
             >
@@ -33,21 +44,21 @@ export class ReviewPanelComponent {
     private readonly toasts = inject(ToastService);
     public readonly database = input.required<OpenDatabase>();
 
-    protected readonly statements = signal<string[] | undefined>(undefined);
     protected readonly saving = signal(false);
-    protected readonly error = signal<string | undefined>(undefined);
+
+    // The grid stays usable under the panel, so the edits can still change.
+    private readonly changes = computed(() => this.database().changes.list());
+    protected readonly preview = previewed(this.changes, changes =>
+        call(commands.previewChanges(this.database().ref, changes)),
+    );
+    protected readonly error = linkedSignal<unknown, string | undefined>({
+        source: this.changes,
+        computation: () => undefined,
+    });
 
     constructor() {
-        // The grid stays usable under the panel, so the edits can still change.
         effect(() => {
-            const database = this.database();
-            const changes = database.changes.list();
-            if (!changes.length) return database.panel.set(undefined);
-            this.error.set(undefined);
-            call(commands.previewChanges(database.ref, changes)).then(
-                statements => changes === database.changes.list() && this.statements.set(statements),
-                error => this.error.set(messageOf(error)),
-            );
+            if (!this.changes().length) this.database().panel.set(undefined);
         });
     }
 
@@ -57,7 +68,8 @@ export class ReviewPanelComponent {
 
     protected async save() {
         const database = this.database();
-        const changes = database.changes.list();
+        const changes = this.preview.ready();
+        if (!changes) return;
         this.saving.set(true);
         this.error.set(undefined);
         try {
@@ -73,6 +85,6 @@ export class ReviewPanelComponent {
     }
 
     protected discard() {
-        this.database().changes.clear();
+        this.database().changes.discard();
     }
 }

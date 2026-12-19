@@ -1,4 +1,4 @@
-import { computed, effect, Injectable, inject, signal, untracked } from '@angular/core';
+import { computed, effect, Injectable, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { commands, type SavedConnection, type ServerInfo } from '@tauri-bindings';
 import { OpenDatabase } from '@/models/open-database';
@@ -6,6 +6,8 @@ import { readWorkspace, type SavedWorkspace, writeWorkspace } from '@/models/sav
 import { ToastService } from '@/ui-utils/toast/toast.service';
 import { call } from './backend';
 import { SettingsService } from './settings.service';
+
+const WRITE_DELAY = 500;
 
 /** A server the user is connected to. */
 export interface Session {
@@ -25,8 +27,11 @@ export class WorkspaceService {
 
     private readonly allSessions = signal<Record<string, Session>>({});
     private readonly activeConnection = signal<string | undefined>(undefined);
+    /** As it was after the last start, with what was closed since then. */
+    private readonly kept = signal<SavedWorkspace>(readWorkspace());
     /** Tabs of every connection, also of those that are closed now. */
-    private readonly saved = signal<SavedWorkspace>(readWorkspace());
+    private readonly saved = computed(() => this.withOpenTabs(this.kept()));
+    private writing?: ReturnType<typeof setTimeout>;
 
     public readonly sessions = this.allSessions.asReadonly();
     public readonly session = computed(() => this.allSessions()[this.activeConnection() ?? '']);
@@ -38,14 +43,23 @@ export class WorkspaceService {
     public readonly recent = signal<readonly OpenDatabase[]>([]);
 
     constructor() {
-        effect(() => this.remember());
+        // Every typed letter changes it, so it is written only once in a while.
         effect(() => {
-            try {
-                writeWorkspace(this.saved());
-            } catch {
-                untracked(() => this.toasts.toast('alert-error', 'Tabs are too large to be kept for the next start'));
-            }
+            this.saved();
+            this.writing ??= setTimeout(() => this.write(), WRITE_DELAY);
         });
+        addEventListener('pagehide', () => this.write());
+    }
+
+    /** Right now, for when the window is about to go away. */
+    public write() {
+        clearTimeout(this.writing);
+        this.writing = undefined;
+        try {
+            writeWorkspace(this.saved());
+        } catch {
+            this.toasts.toast('alert-error', 'Tabs are too large to be kept for the next start');
+        }
     }
 
     /** A server with one database opens it; with more, the user picks. Coming back returns where they left. */
@@ -92,7 +106,8 @@ export class WorkspaceService {
     }
 
     public home() {
-        this.saved.update(({ last, ...rest }) => ({ ...rest, last: last && { ...last, onScreen: false } }));
+        const { last } = this.saved();
+        this.kept.update(kept => ({ ...kept, last: last && { ...last, onScreen: false } }));
         this.activeConnection.set(undefined);
         return this.router.navigate(['/connections']);
     }
@@ -100,7 +115,7 @@ export class WorkspaceService {
     /** Tabs come back with the next connection. Unsaved edits are lost, so the caller asks first. */
     public async disconnect(id = this.activeConnection()) {
         if (!id) return;
-        this.remember();
+        this.kept.set(this.saved());
         if (id === this.activeConnection()) await this.home();
         this.allSessions.update(({ [id]: _, ...rest }) => rest);
         this.recent.update(all => all.filter(d => d.connection.id !== id));
@@ -119,26 +134,24 @@ export class WorkspaceService {
     }
 
     public forget(connectionId: string) {
-        this.saved.update(({ connections: { [connectionId]: _, ...connections }, last }) => ({
+        this.kept.update(({ connections: { [connectionId]: _, ...connections }, last }) => ({
             connections,
             last: last?.connection === connectionId ? undefined : last,
         }));
     }
 
-    private remember() {
+    private withOpenTabs({ connections, last }: SavedWorkspace): SavedWorkspace {
         const active = this.activeConnection();
         const current = Object.values(this.allSessions()).map(({ connection, lastDatabase, open }) => ({
             id: connection.id,
             lastDatabase,
             databases: Object.fromEntries(Object.values(open).map(d => [d.name, d.snapshot()])),
         }));
-        this.saved.update(({ connections, last }) => {
-            const all = { ...connections };
-            for (const { id, lastDatabase, databases } of current) {
-                all[id] = { lastDatabase, databases: { ...all[id]?.databases, ...databases } };
-            }
-            return { connections: all, last: active ? { connection: active, onScreen: true } : last };
-        });
+        const all = { ...connections };
+        for (const { id, lastDatabase, databases } of current) {
+            all[id] = { lastDatabase, databases: { ...all[id]?.databases, ...databases } };
+        }
+        return { connections: all, last: active ? { connection: active, onScreen: true } : last };
     }
 
     private setSession(session: Session) {

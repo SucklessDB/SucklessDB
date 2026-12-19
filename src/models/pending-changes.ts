@@ -94,6 +94,11 @@ export class PendingChanges {
         return true;
     }
 
+    /** Unlike `clear`, which follows saving, this is a step that can be undone. */
+    public discard() {
+        this.history.update(all => [...all, {}]);
+    }
+
     public clear() {
         this.history.set([{}]);
     }

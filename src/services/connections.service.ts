@@ -1,5 +1,6 @@
 import { effect, Injectable, inject, signal } from '@angular/core';
 import { type ConnectionConfig, commands, type SavedConnection, type SecretsInput } from '@tauri-bindings';
+import { plural } from '@/models/names';
 import { call } from './backend';
 import { WorkspaceService } from './workspace.service';
 
@@ -30,6 +31,8 @@ export class ConnectionsService {
 
     /** A changed connection has to connect again, so an open one is closed. */
     public async save(id: string | null, config: ConnectionConfig, secrets: SecretsInput): Promise<SavedConnection> {
+        const unsaved = id ? this.workspace.unsavedCount(id) : 0;
+        if (unsaved) throw new Error(`Save or discard ${plural(unsaved, 'unsaved change')} in its tables first`);
         const savedId = await call(commands.saveConnection(id, config, secrets));
         if (id) await this.workspace.disconnect(id);
         await this.load();

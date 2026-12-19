@@ -11,7 +11,7 @@ import {
 } from '@tauri-bindings';
 import { call, messageOf } from '@/services/backend';
 import type { SettingsService } from '@/services/settings.service';
-import { objectExists, sameName } from './names';
+import { displayName, objectExists, sameName } from './names';
 import { DefinitionTab, NewTableTab } from './object-tabs';
 import { PendingChanges } from './pending-changes';
 import { QueryTab } from './query-tab';
@@ -72,6 +72,7 @@ export class OpenDatabase {
     }
 
     public async applySchemaChange(change: SchemaChange) {
+        this.refuseLosingEdits(change);
         const catalog = await call(commands.applySchemaChange(this.ref, change));
         if (change.kind === 'renameTable') {
             for (const tab of this.tableTabs(change.table)) tab.name.set({ ...change.table, name: change.to });
@@ -79,6 +80,15 @@ export class OpenDatabase {
         this.catalog.set(catalog);
         this.dropStaleTabs();
         if ('table' in change) for (const tab of this.tableTabs(change.table)) tab.reload();
+    }
+
+    /** Edits are kept by the name of their table, so without it they could be neither saved nor found. */
+    private refuseLosingEdits(change: SchemaChange) {
+        const dropped = change.kind === 'dropObject' && change.object.kind === 'table' ? change.object.name : undefined;
+        const name = change.kind === 'renameTable' ? change.table : dropped;
+        if (name && this.changes.touches(name)) {
+            throw new Error(`Save or discard the unsaved changes in ${displayName(name, this.catalog())} first`);
+        }
     }
 
     /** Reuses a tab of the same table unless `fresh`. A tab with another filter is left alone. */

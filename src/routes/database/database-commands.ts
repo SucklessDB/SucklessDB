@@ -1,7 +1,7 @@
 import { displayName, findRelation, objectLabel, plural } from '@/models/names';
 import type { OpenDatabase, Tab } from '@/models/open-database';
 import type { Action } from '@/models/shortcuts';
-import { filterValue, type TableTab } from '@/models/table-tab';
+import { condition, type TableTab } from '@/models/table-tab';
 import type { TemplateKind } from '@/models/templates';
 import type { ClipboardService } from '@/services/clipboard.service';
 import type { Command } from '@/services/command.service';
@@ -175,7 +175,7 @@ function rowCommands(tab: TableTab, clipboard: ClipboardService): Command[] {
             ...shared,
             title: `Show only ${name} = ${(value ?? 'null').slice(0, 40)}`,
             keywords: 'filter where',
-            run: () => tab.setFilter(value === null ? `${name} is null` : `${name} = ${filterValue(value)}`),
+            run: () => tab.setFilter(condition(name, value)),
         },
         { ...shared, title: 'Copy row as JSON', run: () => clipboard.copy(asJson(tab)) },
         { ...shared, title: 'Reset column widths', keywords: 'resize', run: () => tab.widths.set({}) },
@@ -271,8 +271,7 @@ function general(database: OpenDatabase, tab: Tab | undefined): Command[] {
             },
         });
         add({ title: 'Close other tabs', quiet: true, run: () => database.closeOthers() });
-        const object =
-            tab.kind === 'table' ? tab.definition().object : tab.kind === 'definition' ? tab.object : undefined;
+        const object = tab.kind === 'table' ? tab.object() : tab.kind === 'definition' ? tab.object : undefined;
         if (object) {
             const { kind, name } = objectLabel(object, database.catalog());
             add({

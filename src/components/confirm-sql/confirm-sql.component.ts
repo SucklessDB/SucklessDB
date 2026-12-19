@@ -22,6 +22,8 @@ export class ConfirmSqlComponent {
     /** Takes the focus, unless fields above are still being filled in. */
     public readonly steal = input(true);
     public readonly busy = input(false);
+    /** The SQL is of an older change, so it cannot be confirmed. */
+    public readonly stale = input(false);
     public readonly error = input<string>();
     public readonly confirmed = output<void>();
     public readonly cancelled = output<void>();
@@ -34,10 +36,16 @@ export class ConfirmSqlComponent {
     );
     protected readonly ready = computed(() => {
         const name = this.confirmName();
-        return !this.busy() && !!this.statements()?.length && (name === undefined || this.typed().trim() === name);
+        return (
+            !this.busy() &&
+            !this.stale() &&
+            !!this.statements()?.length &&
+            (name === undefined || this.typed().trim() === name)
+        );
     });
 
-    protected submit() {
+    /** Also for fields around it, so that none of them gets past the name of a production database. */
+    public submit() {
         if (this.ready()) this.confirmed.emit();
     }
 }

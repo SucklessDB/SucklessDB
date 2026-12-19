@@ -25,8 +25,8 @@ describe('statementsIn', () => {
 });
 
 it('finds the statement under the cursor', () => {
-    const state = stateOf('select 1;\n\nselect 2;');
-    expect(statementAt(state, 3)?.sql).toBe('select 1');
-    expect(statementAt(state, 10)?.sql).toBe('select 1');
-    expect(statementAt(state, 20)).toEqual({ sql: 'select 2', offset: 11 });
+    const all = statementsIn(stateOf('select 1;\n\nselect 2;'));
+    expect(statementAt(all, 3)?.sql).toBe('select 1');
+    expect(statementAt(all, 10)?.sql).toBe('select 1');
+    expect(statementAt(all, 20)).toEqual({ sql: 'select 2', offset: 11 });
 });

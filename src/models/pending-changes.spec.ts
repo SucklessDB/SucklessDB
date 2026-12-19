@@ -45,6 +45,14 @@ describe('PendingChanges', () => {
         ]);
     });
 
+    it('brings back what was discarded', () => {
+        changes.setCell(ORDERS, KEY, 'note', 'a', 'b');
+        changes.discard();
+        expect(changes.count()).toBe(0);
+        expect(changes.undo()).toBeTrue();
+        expect(changes.count()).toBe(1);
+    });
+
     it('undoes one step at a time', () => {
         changes.setCell(ORDERS, KEY, 'note', 'a', 'b');
         changes.insert(ORDERS);
