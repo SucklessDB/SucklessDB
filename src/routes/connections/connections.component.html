@@ -3,17 +3,18 @@
     <h1 class="text-base font-medium">SucklessDB</h1>
 </header>
 
-@for (item of edited(); track item.id) {
-    <section class="max-h-[75%] flex-none overflow-y-auto border-b border-base-content/10 bg-base-200">
+<!-- Reaches both edges of the window, unlike the rows around it. -->
+<ng-template #form let-connection>
+    <section class="-mx-2 my-1 border-y border-base-content/10 bg-base-200">
         <connection-form
-            [connection]="item.connection"
+            [connection]="connection"
             [error]="formError()"
             (saved)="save($event)"
             (cancelled)="fold()"
             (deleted)="unroll('delete')"
         />
     </section>
-}
+</ng-template>
 
 <div class="flex min-h-0 flex-1 flex-col overflow-auto p-2">
     <div
@@ -38,6 +39,9 @@
             <span class="flex-1">New connection</span>
             <span class="font-mono text-[13px] text-base-content/50">N</span>
         </div>
+        @if (unrolled() === 'form' && selectedId() === NEW) {
+            <ng-container [ngTemplateOutlet]="form" />
+        }
 
         @for (connection of service.connections(); track connection.id) {
             @let config = connection.config;
@@ -87,7 +91,9 @@
                 </button>
             </div>
 
-            @if (isSelected && unrolled() === 'delete') {
+            @if (isSelected && unrolled() === 'form') {
+                <ng-container [ngTemplateOutlet]="form" [ngTemplateOutletContext]="{ $implicit: connection }" />
+            } @else if (isSelected && unrolled() === 'delete') {
                 <form class="flex flex-wrap items-center gap-2 py-2 pl-12" (ngSubmit)="delete(connection)" (keydown.escape)="fold()">
                     <p class="mr-2">
                         Delete the saved connection {{ config.name }}? The database stays.

@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
     ChangeDetectionStrategy,
     Component,
@@ -23,7 +24,7 @@ import { FocusService } from '@/services/focus.service';
 import { WorkspaceService } from '@/services/workspace.service';
 import { AutofocusDirective } from '@/ui-utils/autofocus/autofocus.directive';
 
-/** The form above the list, or the question under the selected row. */
+/** What is open under the selected row. */
 type Unrolled = 'form' | 'delete';
 
 const NEW = 'new';
@@ -31,7 +32,14 @@ const NEW = 'new';
 @Component({
     selector: 'app-connections',
     templateUrl: './connections.component.html',
-    imports: [AutofocusDirective, ConnectionFormComponent, FormsModule, LogoComponent, StatusBarComponent],
+    imports: [
+        AutofocusDirective,
+        ConnectionFormComponent,
+        FormsModule,
+        LogoComponent,
+        NgTemplateOutlet,
+        StatusBarComponent,
+    ],
     changeDetection: ChangeDetectionStrategy.OnPush,
     host: { class: 'flex h-full flex-col' },
 })
@@ -51,10 +59,6 @@ export class ConnectionsComponent {
         () => this.service.selectedId() ?? this.service.connections()[0]?.id ?? NEW,
     );
     protected readonly selected = computed(() => this.service.connections().find(c => c.id === this.selectedId()));
-    /** One item, so the form starts over for another connection. */
-    protected readonly edited = computed(() =>
-        this.unrolled() === 'form' ? [{ id: this.selectedId(), connection: this.selected() }] : [],
-    );
     protected readonly onEntered = this.focus.register(
         'main',
         () => this.list().nativeElement.focus(),
@@ -146,7 +150,7 @@ export class ConnectionsComponent {
     }
 
     protected onKeydown(event: KeyboardEvent) {
-        // Buttons inside of the list have their own keys.
+        // The form and buttons inside of the list have their own keys.
         if (event.target !== event.currentTarget) return;
         const direction = this.commands.direction(event);
         if (direction?.rows) this.move(direction.rows);

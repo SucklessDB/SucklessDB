@@ -1,8 +1,9 @@
 import {
+    afterNextRender,
     ChangeDetectionStrategy,
     Component,
     computed,
-    type ElementRef,
+    ElementRef,
     inject,
     input,
     type OnInit,
@@ -98,6 +99,10 @@ export class ConnectionFormComponent implements OnInit {
     protected readonly verifiesTls = computed(() => this.values().tls?.mode === 'verify');
 
     constructor() {
+        // Under one of the last rows it would open below the edge of the window.
+        const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+        afterNextRender(() => host.scrollIntoView({ block: 'nearest' }));
+
         const { dbType, port, useSsh, ssh } = this.form.controls;
         ssh.disable();
         useSsh.valueChanges.pipe(takeUntilDestroyed()).subscribe(on => (on ? ssh.enable() : ssh.disable()));

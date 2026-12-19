@@ -131,8 +131,9 @@ export function scenarios(dbType, port) {
             const row = option(new RegExp(name));
             await row.hover();
             await row.getByRole('button', { name: 'Edit' }).click();
-            await page.getByRole('heading', { name: `Edit ${name}` }).waitFor();
-            assert.equal(await page.getByLabel('Name', { exact: true }).inputValue(), name);
+            await page.waitForFunction(name => document.querySelector('[aria-label=Name]')?.value === name, name);
+            const [above, form] = [await row.boundingBox(), await page.locator('connection-form').boundingBox()];
+            assert.ok(form.y >= above.y + above.height && form.y < above.y + above.height + 20, 'opens right under its row');
         }
         assert.ok(await page.getByLabel('Production').isChecked());
         await button('Test').click();
