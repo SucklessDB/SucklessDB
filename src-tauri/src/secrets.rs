@@ -1,6 +1,11 @@
 use std::{collections::HashMap, sync::Mutex};
 
 use keyring::Entry;
+#[cfg(target_os = "macos")]
+use security_framework::{
+    item::{ItemClass, ItemSearchOptions, Reference, SearchResult},
+    os::macos::keychain_item::SecKeychainItem,
+};
 
 use crate::{
     error::{AppError, AppResult},
@@ -74,6 +79,26 @@ impl Keychain {
     fn entry(&self, key: &str) -> AppResult<Entry> {
         Entry::new(&self.service, key).map_err(keychain_error)
     }
+
+    /// The item without its password, which any build may look up.
+    #[cfg(target_os = "macos")]
+    fn find(&self, key: &str) -> AppResult<Option<SecKeychainItem>> {
+        const NOT_FOUND: i32 = -25300;
+        let found = ItemSearchOptions::new()
+            .class(ItemClass::generic_password())
+            .service(&self.service)
+            .account(key)
+            .load_refs(true)
+            .search();
+        match found {
+            Ok(items) => Ok(items.into_iter().find_map(|item| match item {
+                SearchResult::Ref(Reference::KeychainItem(item)) => Some(item),
+                _ => None,
+            })),
+            Err(error) if error.code() == NOT_FOUND => Ok(None),
+            Err(error) => Err(keychain_error(error)),
+        }
+    }
 }
 
 impl SecretStore for Keychain {
@@ -98,10 +123,12 @@ impl SecretStore for Keychain {
     /// `keyring` reads the password before it deletes it, which macOS refuses to other builds of the app.
     #[cfg(target_os = "macos")]
     fn delete(&self, key: &str) -> AppResult<()> {
-        const NOT_FOUND: i32 = -25300;
-        match security_framework::passwords::delete_generic_password(&self.service, key) {
-            Err(error) if error.code() != NOT_FOUND => Err(keychain_error(error)),
-            _ => Ok(()),
+        let Some(item) = self.find(key)? else { return Ok(()) };
+        item.delete();
+        // It does not say whether it worked.
+        match self.find(key)? {
+            None => Ok(()),
+            Some(_) => Err(keychain_error("the saved password could not be deleted")),
         }
     }
 
@@ -152,10 +179,26 @@ mod tests {
 
     use super::*;
 
-    /// Stored by another program that trusts nobody, like a password from an older build.
-    fn store_elsewhere(service: &str, key: &str) {
-        let arguments = ["add-generic-password", "-s", service, "-a", key, "-w", "old", "-T", ""];
-        assert!(Command::new("/usr/bin/security").args(arguments).status().unwrap().success());
+    const SERVICE: &str = "SDB_TEST_SERVICE";
+
+    /// A copy of this program with another signature is what a rebuilt app is to macOS.
+    fn store_from_another_build(service: &str) {
+        let folder = tempfile::tempdir().unwrap();
+        let other = folder.path().join("other");
+        std::fs::copy(std::env::current_exe().unwrap(), &other).unwrap();
+        let sign = ["--force", "--sign", "-", "--identifier", "com.sucklessdb.test.other"];
+        assert!(Command::new("codesign").args(sign).arg(&other).status().unwrap().success());
+        let test = ["--exact", "secrets::tests::stores_when_started_as_another_build", "--ignored"];
+        assert!(Command::new(&other).args(test).env(SERVICE, service).status().unwrap().success());
+    }
+
+    #[test]
+    #[ignore = "a helper of the test below"]
+    fn stores_when_started_as_another_build() {
+        let Ok(service) = std::env::var(SERVICE) else { return };
+        let keychain = Keychain { service };
+        keychain.set("a", "old").unwrap();
+        keychain.set("b", "old").unwrap();
     }
 
     #[test]
@@ -165,13 +208,12 @@ mod tests {
         let service = format!("com.sucklessdb.test.{}", uuid::Uuid::new_v4());
         let keychain = Keychain { service: service.clone() };
 
-        store_elsewhere(&service, "a");
+        store_from_another_build(&service);
         assert!(keychain.get("a").is_err(), "otherwise this tests nothing");
         keychain.delete("a").unwrap();
         assert_eq!(keychain.get("a").unwrap(), None);
         keychain.delete("a").unwrap();
 
-        store_elsewhere(&service, "b");
         keychain.set("b", "new").unwrap();
         assert_eq!(keychain.get("b").unwrap().as_deref(), Some("new"));
         keychain.set("b", "newer").unwrap();
