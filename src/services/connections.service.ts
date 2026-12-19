@@ -3,10 +3,14 @@ import { type ConnectionConfig, commands, type SavedConnection, type SecretsInpu
 import { call } from './backend';
 import { WorkspaceService } from './workspace.service';
 
+/** Like people sort names: case does not matter and "Shop 2" comes before "Shop 10". */
+const names = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
 @Injectable({ providedIn: 'root' })
 export class ConnectionsService {
     private readonly workspace = inject(WorkspaceService);
     private readonly all = signal<readonly SavedConnection[]>([]);
+    /** Sorted by name. */
     public readonly connections = this.all.asReadonly();
     /** The highlighted row. Remembered while the user is in a database. */
     public readonly selectedId = signal<string | undefined>(undefined);
@@ -20,7 +24,8 @@ export class ConnectionsService {
     }
 
     public async load() {
-        this.all.set(await call(commands.listConnections()));
+        const saved = await call(commands.listConnections());
+        this.all.set(saved.toSorted((a, b) => names.compare(a.config.name, b.config.name)));
     }
 
     /** A changed connection has to connect again, so an open one is closed. */

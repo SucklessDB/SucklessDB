@@ -126,6 +126,12 @@ export function scenarios(dbType, port) {
         await option(/Wrong/).waitFor({ state: 'detached' });
     });
 
+    test('sorts connections by name', async () => {
+        const rows = await page.getByRole('option').allTextContents();
+        const names = rows.map(row => /New connection|Local|Live|setup/.exec(row)?.[0]);
+        assert.deepEqual(names, ['New connection', 'Live', 'Local', 'setup'], 'they were added the other way around');
+    });
+
     test('starts the form over for another connection', async () => {
         for (const name of ['Local', 'Live']) {
             const row = option(new RegExp(name));
