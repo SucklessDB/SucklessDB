@@ -33,9 +33,6 @@ pnpm dev
 
 Window with SucklessDB should appear.
 
-On macOS the development build is signed with your Apple Development certificate, if you have one (Xcode creates it
-under Settings → Accounts). Without it, macOS refuses to show saved passwords to the app after every Rust change.
-
 ## Tests
 
 Tests that talk to a database need the servers from `src-tauri/tests/compose.yaml`, so start Docker first:

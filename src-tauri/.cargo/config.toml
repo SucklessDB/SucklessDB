@@ -1,5 +1,3 @@
 [build]
 target-dir = "target/analysis"
 
-[target.'cfg(target_os = "macos")']
-runner = ".cargo/sign-and-run.sh"
