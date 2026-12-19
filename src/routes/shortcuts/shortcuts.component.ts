@@ -43,6 +43,8 @@ const SECTIONS: Section[] = [
         title: 'Tabs',
         shortcuts: [
             [['1', '9'], 'Go to a tab'],
+            [['mod+ArrowLeft', 'mod+ArrowRight'], 'Previous and next tab'],
+            [['ctrl+shift+Tab', 'ctrl+Tab'], 'The same, also while writing'],
             [['q'], 'New query'],
             [['n'], 'Same table in another tab'],
             [['x'], 'Close'],

@@ -36,8 +36,8 @@ export function scenarios(dbType, port) {
     let app, db, page, key, type, folder;
 
     /** A failed step leaves a picture of the window in e2e/failures. */
-    const test = (name, run) =>
-        nodeTest(name, async () => {
+    const test = (name, options, run = options) =>
+        nodeTest(name, run === options ? {} : options, async () => {
             try {
                 await run();
             } catch (error) {
@@ -188,6 +188,58 @@ export function scenarios(dbType, port) {
         await grid().waitFor();
         await button('Close orders').click();
         await sidebar().waitFor();
+    });
+
+    test('switches tabs from the keyboard', async () => {
+        const active = name => page.getByRole('tab', { name, selected: true }).waitFor();
+        await openTable('customers');
+        await key('q');
+        await editorFocused();
+        await type('select 1');
+        await key('Mod+ArrowLeft');
+        await type('x');
+        await page.locator('.cm-content').getByText('xselect 1').waitFor();
+        await active(/^Query/);
+        await key('Control+Tab');
+        await active(/^customers/);
+        await grid().waitFor();
+        await key('Mod+ArrowRight');
+        await active(/^Query/);
+        await editorFocused();
+        await key('Control+Shift+Tab');
+        await active(/^customers/);
+        await grid().waitFor();
+        await key('ArrowRight');
+        await key('Enter');
+        await write(page.getByLabel('Edit value'), 'Kept');
+        await key('Control+Tab');
+        await active(/^Query/);
+        await editorFocused();
+        await key('Control+Tab');
+        await page.locator('sdb-data-grid').getByText('Kept').waitFor();
+        await grid().waitFor();
+        await key('u');
+        await page.locator('sdb-data-grid').getByText('Kept').waitFor({ state: 'detached' });
+        await key('x');
+        await editorFocused();
+        await closeQuery();
+    });
+
+    test('makes room for the buttons of the window', { skip: process.platform !== 'darwin' }, async () => {
+        const head = page.getByTitle('Switch connection or database');
+        const left = async () => (await head.boundingBox()).x;
+        const isHandle = (x, y) => page.evaluate(([x, y]) => document.elementFromPoint(x, y).hasAttribute('data-tauri-drag-region'), [x, y]);
+        assert.ok((await left()) >= 70);
+        assert.ok(await isHandle(40, 23), 'the window moves by the place around the buttons');
+        await page.evaluate(() => window.setFullscreen(true));
+        await page.locator('html:not(.window-buttons)').waitFor({ state: 'attached' });
+        assert.equal(await left(), 0);
+        await page.evaluate(() => window.setFullscreen(false));
+        await page.locator('html.window-buttons').waitFor({ state: 'attached' });
+        await openTable('orders');
+        assert.ok(await isHandle(700, 23), 'and by the place next to the tabs');
+        await key('x');
+        await page.locator('sdb-table-view').waitFor({ state: 'detached' });
     });
 
     test('reads rows and more of them while scrolling', async () => {

@@ -69,7 +69,18 @@ function objects(database: OpenDatabase, focus: FocusService): Command[] {
 
 /** Found by typing. Number keys reach the first nine. */
 function openTabs(database: OpenDatabase): Command[] {
-    return database.tabs().map((tab, i): Command => {
+    const next = (title: string, keys: string, step: 1 | -1): Command => ({
+        title,
+        group: 'Commands',
+        keys,
+        quiet: true,
+        run: () => {
+            // A cell that is being edited keeps its value when the focus leaves it.
+            if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+            database.activateNext(step);
+        },
+    });
+    const tabs = database.tabs().map((tab, i): Command => {
         const filter = tab.kind === 'table' ? tab.filter() : '';
         return {
             title: [tab.title(), filter].filter(Boolean).join(' '),
@@ -80,6 +91,14 @@ function openTabs(database: OpenDatabase): Command[] {
             run: () => database.activate(tab),
         };
     });
+    if (tabs.length < 2) return tabs;
+    return [
+        ...tabs,
+        next('Previous tab', 'mod+ArrowLeft', -1),
+        next('Next tab', 'mod+ArrowRight', 1),
+        next('Previous tab', 'ctrl+shift+Tab', -1),
+        next('Next tab', 'ctrl+Tab', 1),
+    ];
 }
 
 function tableCommands(tab: TableTab, focus: FocusService, clipboard: ClipboardService): Command[] {

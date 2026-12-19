@@ -135,6 +135,14 @@ export class OpenDatabase {
         this.activeId.set(tab.id);
     }
 
+    /** The tab next to the active one. After the last comes the first. */
+    public activateNext(step: 1 | -1) {
+        const tabs = this.tabs();
+        const at = tabs.findIndex(t => t.id === this.activeId());
+        const next = tabs[(at + step + tabs.length) % tabs.length];
+        if (next) this.activate(next);
+    }
+
     public close(tab: Tab) {
         const index = this.tabs().indexOf(tab);
         if (index < 0) return;
