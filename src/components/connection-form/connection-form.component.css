@@ -1,0 +1,165 @@
+/* Rows that belong together, on a ground of their own. */
+.form-group {
+    border-radius: 10px;
+    padding-inline: 14px;
+    background: rgb(255 255 255 / 0.04);
+}
+
+/* One row: its name on the left and the value as plain text on the right. */
+.form-line {
+    display: flex;
+    gap: 10px;
+    min-height: 40px;
+    border-top: 1px solid transparent;
+    color: var(--ink);
+    line-height: 39px;
+}
+
+.form-line + .form-line {
+    border-color: rgb(255 255 255 / 0.05);
+}
+
+.form-line > span:first-child {
+    white-space: nowrap;
+}
+
+.form-line:has(:is(input:not([type="checkbox"], [type="radio"]), select):focus) > span:first-child {
+    color: var(--color-primary);
+}
+
+.form-line > sdb-segmented {
+    margin-left: auto;
+    font-weight: 500;
+}
+
+.form-value {
+    flex: 1;
+    min-width: 0;
+}
+
+/* The name of what is edited, typed right in its row of the list. */
+.form-name {
+    display: flex;
+    align-items: center;
+}
+
+.input,
+.select {
+    border: 0;
+    border-radius: 0;
+    padding-left: 0;
+    background-color: transparent;
+    box-shadow: none;
+    outline: none !important;
+    font-size: 14px;
+    font-weight: 500;
+}
+
+.input {
+    display: flex;
+    padding-right: 0;
+}
+
+.input::placeholder {
+    color: var(--hint);
+    font-weight: 400;
+    opacity: 1;
+}
+
+/* Invisible, but it would still cover the last digit. */
+.input::-webkit-inner-spin-button {
+    display: none;
+}
+
+.form-name .input {
+    height: 2.5rem;
+    color: var(--ink);
+}
+
+.form-value :is(.input, .select) {
+    height: 39px;
+    color: var(--value);
+    text-align: right;
+    text-align-last: right;
+}
+
+.form-value :is(.input, .select):focus {
+    color: var(--ink);
+}
+
+.form-value .select {
+    display: block;
+    padding-right: 1.25rem;
+    background-position:
+        right 4px center,
+        right 0 center;
+}
+
+.form-error {
+    display: flex;
+    flex: none;
+    font-size: 13px;
+}
+
+.form-value .form-error {
+    padding-bottom: 10px;
+    justify-content: end;
+    line-height: 1.2;
+}
+
+.form-line .btn {
+    align-self: center;
+    height: 26px;
+    margin-left: 6px;
+    padding-inline: 10px;
+    font-size: 13px;
+}
+
+.toggle {
+    --size: 18px;
+    align-self: center;
+    border-color: transparent;
+    border-radius: 99px;
+    background-color: rgb(255 255 255 / 0.16);
+    box-shadow: none;
+    color: #fff;
+}
+
+.toggle::before {
+    border-radius: 99px;
+}
+
+.toggle:checked {
+    background-color: var(--color-primary);
+    color: var(--color-primary-content);
+}
+
+.toggle-error:checked {
+    background-color: var(--color-error);
+}
+
+.form-hint {
+    flex: 1;
+    overflow: hidden;
+    color: var(--hint);
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+form .btn.form-quiet {
+    font-weight: 500;
+}
+
+.form-quiet:not(:hover, .text-error) {
+    color: var(--label);
+}
+
+form .btn.form-main {
+    background: var(--ink);
+    color: #111;
+}
+
+form .btn.form-main:hover {
+    background: #fff;
+}

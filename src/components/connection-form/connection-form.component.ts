@@ -12,7 +12,7 @@ import {
     viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { type AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
     type ConnectionConfig,
@@ -24,8 +24,7 @@ import {
 } from '@tauri-bindings';
 import { DEFAULT_PORTS, parseConnectionUrl } from '@/models/connection-url';
 import { call, isKind, messageOf } from '@/services/backend';
-import { SelectInputComponent, TextInputComponent } from '@/ui-utils/form-inputs';
-import type { OptionDefinition } from '@/ui-utils/form-inputs/select-input/select-input.component';
+import { AutofocusDirective } from '@/ui-utils/autofocus/autofocus.directive';
 import { KeysPipe } from '@/ui-utils/keys/keys.pipe';
 import { type Segment, SegmentedComponent } from '@/ui-utils/segmented/segmented.component';
 
@@ -42,7 +41,7 @@ const DATABASE_TYPES: Segment<DatabaseType>[] = [
     { value: 'PostgreSQL', label: 'PostgreSQL' },
     { value: 'MySQL', label: 'MySQL' },
 ];
-const TLS_MODES: (OptionDefinition & { value: TlsMode })[] = [
+const TLS_MODES: { value: TlsMode; label: string }[] = [
     { value: 'prefer', label: 'When the server supports it' },
     { value: 'require', label: 'Always' },
     { value: 'verify', label: 'Always, and check the certificate' },
@@ -53,7 +52,8 @@ const PORT = [Validators.required, Validators.min(1), Validators.max(65535)];
 @Component({
     selector: 'connection-form',
     templateUrl: './connection-form.component.html',
-    imports: [KeysPipe, ReactiveFormsModule, SegmentedComponent, SelectInputComponent, TextInputComponent],
+    styleUrl: './connection-form.component.css',
+    imports: [AutofocusDirective, KeysPipe, ReactiveFormsModule, SegmentedComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
     host: { class: 'relative block scroll-mt-10', '(keydown)': 'onKeydown($event)', '(paste)': 'onPaste($event)' },
 })
@@ -94,6 +94,7 @@ export class ConnectionFormComponent implements OnInit {
     });
 
     private readonly values = toSignal(this.form.valueChanges, { initialValue: this.form.value });
+    private readonly events = toSignal(this.form.events);
     protected readonly dbType = computed(() => this.values().dbType ?? 'PostgreSQL');
     protected readonly useSsh = computed(() => this.values().useSsh ?? false);
     protected readonly verifiesTls = computed(() => this.values().tls?.mode === 'verify');
@@ -123,6 +124,15 @@ export class ConnectionFormComponent implements OnInit {
             useSsh: !!ssh,
             ssh: { ...ssh, keyFile: ssh?.keyFile ?? '' },
         });
+    }
+
+    /** What is wrong with a field, once the user has been there. */
+    protected problem(control: AbstractControl): string {
+        this.events();
+        if (!control.invalid || !(control.touched || control.dirty)) return '';
+        if (control.hasError('required')) return 'This field is required.';
+        if (control.hasError('max')) return `Maximum number is ${control.getError('max').max}`;
+        return `Minimum number is ${control.getError('min').min}`;
     }
 
     protected submit(connect: boolean) {
