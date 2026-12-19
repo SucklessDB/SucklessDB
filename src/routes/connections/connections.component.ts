@@ -90,6 +90,11 @@ export class ConnectionsComponent {
         this.service.selectedId.set(id);
     }
 
+    /** The mouse selects too, but never closes what is open under a row. */
+    protected point(id: string) {
+        if (!this.unrolled() && !this.connector.attempt()) this.select(id);
+    }
+
     protected activate(id: string) {
         this.select(id);
         const connection = this.selected();

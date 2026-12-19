@@ -28,13 +28,14 @@
                 class="flex h-10 items-center gap-3 rounded-field px-3 text-base-content/60 not-aria-selected:hover:bg-base-200 hover:text-base-content aria-selected:text-base-content"
                 role="option"
                 [attr.aria-selected]="selectedId() === NEW"
+                (pointermove)="point(NEW)"
                 (click)="activate(NEW)"
             >
                 <svg class="w-6 flex-none" viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-dasharray="2 2" aria-hidden="true">
                     <path d="M1.5 5v6a10.5 4 0 0 0 21 0V5" />
                     <ellipse cx="12" cy="5" rx="10.5" ry="4" />
                 </svg>
-                <span class="flex-1">New connection</span>
+                <span class="flex-1 font-medium">New connection</span>
                 <span class="font-mono text-[13px] text-base-content/50">N</span>
             </div>
             @if (unrolled() === 'form' && selectedId() === NEW) {
@@ -48,10 +49,11 @@
             @let attempt = attemptOf(connection);
             <div class="connection" role="presentation">
                 <div
-                    class="group/row flex h-10 items-center gap-3 rounded-field px-3 text-base-content/75 not-aria-selected:hover:bg-base-200 aria-selected:text-base-content"
+                    class="flex h-10 items-center gap-3 rounded-field px-3 text-base-content/75 not-aria-selected:hover:bg-base-200 aria-selected:text-base-content"
                     role="option"
                     [title]="config.isProduction ? 'Production' : ''"
                     [attr.aria-selected]="isSelected"
+                    (pointermove)="point(connection.id)"
                     (click)="activate(connection.id)"
                 >
                     @if (attempt?.state === 'connecting') {
@@ -81,14 +83,18 @@
                     @if (workspace.sessions()[connection.id]) {
                         <span class="text-[13px] text-primary">connected</span>
                     }
-                    <button
-                        type="button"
-                        class="invisible rounded px-2 py-0.5 text-[13px] text-base-content/60 group-hover/row:visible hover:bg-base-content/15 hover:text-base-content"
-                        tabindex="-1"
-                        (click)="select(connection.id); unroll('form'); $event.stopPropagation()"
-                    >
-                        Edit
-                    </button>
+                    @if (isSelected && !unrolled()) {
+                        <button
+                            type="button"
+                            class="-mx-2 rounded px-2 py-0.5 font-mono text-[13px] text-base-content/50 hover:bg-base-content/15 hover:text-base-content"
+                            tabindex="-1"
+                            title="Edit"
+                            aria-label="Edit"
+                            (click)="unroll('form'); $event.stopPropagation()"
+                        >
+                            E
+                        </button>
+                    }
                 </div>
 
                 @if (isSelected && unrolled() === 'form') {

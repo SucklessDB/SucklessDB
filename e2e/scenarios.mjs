@@ -130,10 +130,18 @@ export function scenarios(dbType, port) {
         for (const name of ['Local', 'Live']) {
             const row = option(new RegExp(name));
             await row.hover();
-            await row.getByRole('button', { name: 'Edit' }).click();
+            await row.getByRole('button', { name: 'Edit' }).waitFor();
+            assert.equal(await button('Edit').count(), 1, 'only the selected row offers it');
+            if (name === 'Local') await key('e');
+            else await button('Edit').click();
             await page.waitForFunction(name => document.querySelector('[aria-label=Name]')?.value === name, name);
             const [above, form] = [await row.boundingBox(), await page.locator('connection-form').boundingBox()];
             assert.ok(form.y >= above.y + above.height && form.y < above.y + above.height + 20, 'opens right under its row');
+            if (name === 'Live') break;
+            await option(/Live/).hover();
+            assert.equal(await page.getByLabel('Name', { exact: true }).inputValue(), name, 'the mouse leaves the form open');
+            await key('Escape');
+            await page.locator('connection-form').waitFor({ state: 'detached' });
         }
         assert.ok(await page.getByLabel('Production').isChecked());
         await button('Test').click();
