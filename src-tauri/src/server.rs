@@ -38,7 +38,7 @@ const IDLE_CLOSE: Duration = Duration::from_secs(300);
 const COUNT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Work that must not wait for other work gets its own connection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy)]
 enum Lane {
     Browse,
     Count,
@@ -54,8 +54,20 @@ struct Slot {
     last_used: Option<Instant>,
 }
 
-/// One per database and lane.
-type Slots = HashMap<(String, Lane), Arc<Mutex<Slot>>>;
+/// What is known about one database and the connections to it.
+#[derive(Default)]
+struct Database {
+    catalog: RwLock<Option<Arc<Catalog>>>,
+    /// By lane.
+    slots: [Arc<Mutex<Slot>>; 4],
+}
+
+/// A database found once, for everything a command needs from it.
+struct Found<'a> {
+    server: &'a Server,
+    name: &'a str,
+    database: Arc<Database>,
+}
 
 /// A locked connection, known to work when handed out.
 struct Leased(OwnedMutexGuard<Slot>);
@@ -84,8 +96,7 @@ pub struct Server {
     secrets: Secrets,
     known_hosts: PathBuf,
     tunnel: Mutex<Option<Tunnel>>,
-    slots: Mutex<Slots>,
-    catalogs: RwLock<HashMap<String, Arc<Catalog>>>,
+    databases: Mutex<HashMap<String, Arc<Database>>>,
     /// Statements from the SQL editor that can be cancelled, by the id the frontend gave them.
     running: Mutex<HashMap<String, Running>>,
 }
@@ -108,8 +119,7 @@ impl Server {
             secrets,
             known_hosts,
             tunnel: Mutex::default(),
-            slots: Mutex::default(),
-            catalogs: RwLock::default(),
+            databases: Mutex::default(),
             running: Mutex::default(),
         };
         server.tunnel_port(trusted_host).await?;
@@ -118,30 +128,26 @@ impl Server {
     }
 
     pub async fn databases(&self) -> AppResult<ServerInfo> {
-        catalog::server_info(&mut *self.lease("", Lane::Browse).await?).await
+        catalog::server_info(&mut *self.find("").await.lease(Lane::Browse).await?).await
     }
 
     /// Reads the catalog again, after it may have changed.
     pub async fn reload_catalog(&self, database: &str) -> AppResult<Arc<Catalog>> {
-        let loaded = Arc::new(catalog::load(&mut *self.lease(database, Lane::Browse).await?, database).await?);
-        self.catalogs.write().await.insert(database.to_owned(), loaded.clone());
-        Ok(loaded)
+        self.find(database).await.reload_catalog().await
     }
 
-    async fn catalog(&self, database: &str) -> AppResult<Arc<Catalog>> {
-        let known = self.catalogs.read().await.get(database).cloned();
-        match known {
-            Some(catalog) => Ok(catalog),
-            None => self.reload_catalog(database).await,
-        }
+    async fn find<'a>(&'a self, name: &'a str) -> Found<'a> {
+        let database = self.databases.lock().await.entry(name.to_owned()).or_default().clone();
+        Found { server: self, name, database }
     }
 
     pub async fn rows(&self, database: &str, selection: &RowSelection, offset: u32, limit: u32) -> AppResult<RowPage> {
-        let catalog = self.catalog(database).await?;
+        let database = self.find(database).await;
+        let catalog = database.catalog().await?;
         let relation = catalog.relation(&selection.relation)?;
         // One more than asked for tells whether there is another page.
         let sql = browse::select(relation, selection, self.dialect(), Some((limit + 1, offset)))?;
-        let mut conn = self.lease(database, Lane::Browse).await?;
+        let mut conn = database.lease(Lane::Browse).await?;
         let started = Instant::now();
         let mut rows = conn.fetch(&sql).await?;
         let has_more = rows.len() > limit as usize;
@@ -153,9 +159,10 @@ impl Server {
 
     /// `None` when counting takes too long.
     pub async fn count(&self, database: &str, selection: &RowSelection) -> AppResult<Option<i64>> {
-        let catalog = self.catalog(database).await?;
+        let database = self.find(database).await;
+        let catalog = database.catalog().await?;
         let sql = browse::count(catalog.relation(&selection.relation)?, selection, self.dialect())?;
-        let mut conn = self.lease(database, Lane::Count).await?;
+        let mut conn = database.lease(Lane::Count).await?;
         let cancel = conn.cancel_handle();
         let counting = conn.fetch_value(&sql);
         let answer = cancel_after(COUNT_TIMEOUT, &cancel, counting).await;
@@ -166,8 +173,7 @@ impl Server {
     }
 
     pub async fn definition(&self, database: &str, object: &ObjectRef) -> AppResult<String> {
-        let catalog = self.catalog(database).await?;
-        catalog::definition(&mut *self.lease(database, Lane::Browse).await?, &catalog, object).await
+        self.find(database).await.definition(object).await
     }
 
     /// With `read_only` a statement that writes after all, such as through a function, fails instead.
@@ -180,7 +186,7 @@ impl Server {
         limit: u32,
         read_only: bool,
     ) -> AppResult<QueryResult> {
-        let mut conn = self.lease(database, Lane::Query).await?;
+        let mut conn = self.find(database).await.lease(Lane::Query).await?;
         self.started(run_id, &conn).await;
         let result = if read_only {
             run_read_only(&mut conn, sql, limit).await
@@ -192,8 +198,9 @@ impl Server {
     }
 
     pub async fn explain(&self, database: &str, run_id: &str, sql: &str, measure: bool) -> AppResult<QueryPlan> {
-        let catalog = self.catalog(database).await?;
-        let mut conn = self.lease(database, Lane::Aside).await?;
+        let database = self.find(database).await;
+        let catalog = database.catalog().await?;
+        let mut conn = database.lease(Lane::Aside).await?;
         self.started(run_id, &conn).await;
         let plan = plan::explain(&mut conn, &catalog, sql, measure).await;
         // MySQL answers with what it measured until then, as if that were everything.
@@ -226,36 +233,38 @@ impl Server {
     }
 
     pub async fn plan_changes(&self, database: &str, changes: &[TableChanges]) -> AppResult<Vec<String>> {
-        changes::statements(changes, &*self.catalog(database).await?, self.dialect())
+        self.find(database).await.plan_changes(changes).await
     }
 
     pub async fn apply_changes(&self, database: &str, changes: &[TableChanges]) -> AppResult<()> {
-        let statements = self.plan_changes(database, changes).await?;
-        changes::apply(&mut *self.lease(database, Lane::Browse).await?, &statements).await
+        let database = self.find(database).await;
+        let statements = database.plan_changes(changes).await?;
+        changes::apply(&mut *database.lease(Lane::Browse).await?, &statements).await
     }
 
     pub async fn plan_schema_change(&self, database: &str, change: &SchemaChange) -> AppResult<Vec<String>> {
-        ddl::statements(change, &*self.catalog(database).await?, self.dialect())
+        self.find(database).await.plan_schema_change(change).await
     }
 
     /// PostgreSQL undoes everything when one statement fails. MySQL commits each one as it goes.
     pub async fn apply_schema_change(&self, database: &str, change: &SchemaChange) -> AppResult<Arc<Catalog>> {
-        let statements = self.plan_schema_change(database, change).await?;
+        let database = self.find(database).await;
+        let statements = database.plan_schema_change(change).await?;
         let replaced = match change {
             SchemaChange::SaveObject { replaces: Some(object), .. } if self.dialect() == DatabaseType::MySQL => {
-                Some((object, self.definition(database, object).await?))
+                Some((object, database.definition(object).await?))
             }
             _ => None,
         };
-        let applied = self.lease(database, Lane::Browse).await?.transaction(&statements, |_, _| Ok(())).await;
+        let applied = database.lease(Lane::Browse).await?.transaction(&statements, |_, _| Ok(())).await;
         if let (Err(_), Some((object, original))) = (&applied, replaced) {
             // MySQL has already dropped the old version, so it is put back.
-            if self.definition(database, object).await.is_err() {
-                self.lease(database, Lane::Browse).await?.execute(&original).await?;
+            if database.definition(object).await.is_err() {
+                database.lease(Lane::Browse).await?.execute(&original).await?;
             }
         }
         applied?;
-        self.reload_catalog(database).await
+        database.reload_catalog().await
     }
 
     /// Returns the number of rows written.
@@ -265,19 +274,20 @@ impl Server {
         request: ExportRequest,
         out: W,
     ) -> AppResult<(W, usize)> {
+        let database = self.find(database).await;
         let ExportRequest { source, format, limit } = request;
         let start = |columns, relation| Exporter::start(out, format, self.dialect(), columns, relation, limit);
         match source {
             ExportSource::Table { selection } => {
-                let catalog = self.catalog(database).await?;
+                let catalog = database.catalog().await?;
                 let relation = catalog.relation(&selection.relation)?;
                 let sql = browse::select(relation, &selection, self.dialect(), limit.map(|rows| (rows, 0)))?;
                 let mut exporter = start(browse::columns(relation), Some(relation))?;
-                self.lease(database, Lane::Aside).await?.stream(&sql, &mut exporter).await?;
+                database.lease(Lane::Aside).await?.stream(&sql, &mut exporter).await?;
                 exporter.finish()
             }
             ExportSource::Query { sql } => {
-                let mut conn = self.lease(database, Lane::Aside).await?;
+                let mut conn = database.lease(Lane::Aside).await?;
                 let sql = sql.trim().trim_end_matches(';');
                 // Running it again must not change anything.
                 conn.execute("start transaction read only").await?;
@@ -297,25 +307,11 @@ impl Server {
         self.config.db_type
     }
 
-    async fn lease(&self, database: &str, lane: Lane) -> AppResult<Leased> {
-        self.close_idle().await;
-        let slot = self.slots.lock().await.entry((database.to_owned(), lane)).or_default().clone();
-        let mut slot = slot.lock_owned().await;
-        if !is_alive(&mut slot).await {
-            let endpoint = Endpoint {
-                config: self.config.clone(),
-                password: self.secrets.password.clone().unwrap_or_default(),
-                via_tunnel: self.tunnel_port(None).await?,
-            };
-            slot.conn = Some(Connection::open(&endpoint, database).await?);
-        }
-        Ok(Leased(slot))
-    }
-
     /// The SQL editor's connections stay, as they can hold an open transaction or temporary tables.
     async fn close_idle(&self) {
-        for ((_, lane), slot) in self.slots.lock().await.iter() {
-            if let Some(mut slot) = slot.try_lock().ok().filter(|_| *lane != Lane::Query) {
+        for database in self.databases.lock().await.values() {
+            for lane in [Lane::Browse, Lane::Count, Lane::Aside] {
+                let Ok(mut slot) = database.slots[lane as usize].try_lock() else { continue };
                 if slot.last_used.is_some_and(|at| at.elapsed() > IDLE_CLOSE) {
                     slot.conn = None;
                 }
@@ -336,6 +332,50 @@ impl Server {
     }
 }
 
+impl Found<'_> {
+    async fn catalog(&self) -> AppResult<Arc<Catalog>> {
+        let known = self.database.catalog.read().await.clone();
+        match known {
+            Some(catalog) => Ok(catalog),
+            None => self.reload_catalog().await,
+        }
+    }
+
+    async fn reload_catalog(&self) -> AppResult<Arc<Catalog>> {
+        let loaded = Arc::new(catalog::load(&mut *self.lease(Lane::Browse).await?, self.name).await?);
+        *self.database.catalog.write().await = Some(loaded.clone());
+        Ok(loaded)
+    }
+
+    async fn definition(&self, object: &ObjectRef) -> AppResult<String> {
+        let catalog = self.catalog().await?;
+        catalog::definition(&mut *self.lease(Lane::Browse).await?, &catalog, object).await
+    }
+
+    async fn plan_changes(&self, changes: &[TableChanges]) -> AppResult<Vec<String>> {
+        changes::statements(changes, &*self.catalog().await?, self.server.dialect())
+    }
+
+    async fn plan_schema_change(&self, change: &SchemaChange) -> AppResult<Vec<String>> {
+        ddl::statements(change, &*self.catalog().await?, self.server.dialect())
+    }
+
+    async fn lease(&self, lane: Lane) -> AppResult<Leased> {
+        let server = self.server;
+        server.close_idle().await;
+        let mut slot = self.database.slots[lane as usize].clone().lock_owned().await;
+        if !is_alive(&mut slot).await {
+            let endpoint = Endpoint {
+                config: server.config.clone(),
+                password: server.secrets.password.clone().unwrap_or_default(),
+                via_tunnel: server.tunnel_port(None).await?,
+            };
+            slot.conn = Some(Connection::open(&endpoint, self.name).await?);
+        }
+        Ok(Leased(slot))
+    }
+}
+
 /// A server and one of its databases.
 pub struct Place<'a> {
     pub server: &'a Server,
@@ -344,10 +384,11 @@ pub struct Place<'a> {
 
 /// Compares both databases and, when `write` is set, copies.
 pub async fn copy_rows(from: Place<'_>, to: Place<'_>, request: &CopyRequest, write: bool) -> AppResult<CopySummary> {
-    let (source, target) = (from.server.catalog(from.database).await?, to.server.catalog(to.database).await?);
+    let (from, to) = (from.server.find(from.database).await, to.server.find(to.database).await);
+    let (source, target) = (from.catalog().await?, to.catalog().await?);
     // Both sides can be the same server, but never the same connection: the lanes differ.
-    let mut read = from.server.lease(from.database, Lane::Browse).await?;
-    let mut written = to.server.lease(to.database, Lane::Count).await?;
+    let mut read = from.lease(Lane::Browse).await?;
+    let mut written = to.lease(Lane::Count).await?;
     let plan = copy::plan(
         copy::Side { conn: &mut read, catalog: &source },
         copy::Side { conn: &mut written, catalog: &target },

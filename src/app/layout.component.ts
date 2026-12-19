@@ -78,7 +78,11 @@ export class LayoutComponent {
                         ? hintFor(this.workspace.unsavedCount(connection.id)) || 'Connected'
                         : '',
                     production: connection.config.isProduction,
-                    run: () => this.connector.connect(connection),
+                    run: () => {
+                        // When it fails, the list opens and says why under this row.
+                        this.connections.selectedId.set(connection.id);
+                        this.connector.connect(connection);
+                    },
                 }),
             );
         return this.workspace.database() ? [...connections, ...databases] : [...databases, ...connections];

@@ -1,27 +1,25 @@
-use std::{path::PathBuf, sync::Mutex};
-
-use indexmap::IndexMap;
+use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
 
 use crate::{
     error::{AppError, AppResult},
     shared_types::connection::{ConnectionConfig, SavedConnection},
 };
 
-/// Saved connections in one JSON file, in the order they were added.
+/// Saved connections in one JSON file, by id.
 pub struct ConnectionStore {
     path: PathBuf,
     connections: Mutex<Connections>,
 }
 
 /// Or why the file could not be read. Nothing is written then, so whatever it holds can still be repaired.
-type Connections = AppResult<IndexMap<String, ConnectionConfig>>;
+type Connections = AppResult<BTreeMap<String, ConnectionConfig>>;
 
 impl ConnectionStore {
     pub fn open(path: PathBuf) -> Self {
         let connections = match std::fs::read(&path) {
             Ok(json) => serde_json::from_slice(&json)
                 .map_err(|e| AppError::storage(format!("{} is damaged: {e}", path.display()))),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(IndexMap::new()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
             Err(error) => Err(AppError::storage(format!("Could not read {}: {error}", path.display()))),
         };
         Self { path, connections: Mutex::new(connections) }
@@ -47,12 +45,12 @@ impl ConnectionStore {
 
     pub fn remove(&self, id: &str) -> AppResult<()> {
         self.change(|all| {
-            all.shift_remove(id);
+            all.remove(id);
         })
     }
 
     /// Writes a new file next to the old one and swaps them, so a crash cannot leave half a file.
-    fn change(&self, edit: impl FnOnce(&mut IndexMap<String, ConnectionConfig>)) -> AppResult<()> {
+    fn change(&self, edit: impl FnOnce(&mut BTreeMap<String, ConnectionConfig>)) -> AppResult<()> {
         let mut connections = self.lock();
         let mut next = connections.clone()?;
         edit(&mut next);
@@ -92,7 +90,7 @@ mod tests {
 
         store.put("a", config.clone()).unwrap();
         let ids: Vec<_> = ConnectionStore::open(path).list().unwrap().into_iter().map(|c| c.id).collect();
-        assert_eq!(ids, ["b", "a"]);
+        assert_eq!(ids, ["a", "b"]);
     }
 
     #[test]

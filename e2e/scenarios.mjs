@@ -56,7 +56,8 @@ export function scenarios(dbType, port) {
         await news.click();
         await news.waitFor({ state: 'detached' });
     };
-    const editorFocused = () => page.locator('sdb-sql-editor .cm-focused').waitFor();
+    /** Not `.cm-focused`, which the editor updates a moment after it loses the focus. */
+    const editorFocused = () => page.locator('sdb-sql-editor .cm-content:focus').waitFor();
     const grid = () => page.locator('sdb-data-grid:focus');
     const openTable = async name => {
         await option(new RegExp(`^${name}`)).first().click();

@@ -27,6 +27,7 @@ export class WorkspaceService {
 
     private readonly allSessions = signal<Record<string, Session>>({});
     private readonly activeConnection = signal<string | undefined>(undefined);
+    private readonly lastVisit = signal<{ connection: string } | undefined>(undefined);
     /** As it was after the last start, with what was closed since then. */
     private readonly kept = signal<SavedWorkspace>(readWorkspace());
     /** Tabs of every connection, also of those that are closed now. */
@@ -34,6 +35,8 @@ export class WorkspaceService {
     private writing?: ReturnType<typeof setTimeout>;
 
     public readonly sessions = this.allSessions.asReadonly();
+    /** The connection that was on screen last. Every visit is a new object, so coming again is noticed too. */
+    public readonly visit = this.lastVisit.asReadonly();
     public readonly session = computed(() => this.allSessions()[this.activeConnection() ?? '']);
     /** Undefined on a server where no database is open yet. */
     public readonly database = computed(() => this.session()?.open[this.session()?.lastDatabase ?? '']);
@@ -65,7 +68,7 @@ export class WorkspaceService {
     /** A server with one database opens it; with more, the user picks. Coming back returns where they left. */
     public async connect(connection: SavedConnection) {
         await this.ensureSession(connection);
-        this.activeConnection.set(connection.id);
+        this.enter(connection.id);
         const { info, lastDatabase } = this.allSessions()[connection.id];
         const only = info.databases.length === 1 ? info.databases[0] : undefined;
         const target = lastDatabase ?? only;
@@ -93,7 +96,7 @@ export class WorkspaceService {
             );
         const tabs = this.saved().connections[session.connection.id]?.databases[name];
         if (!known && tabs) database.restore(tabs);
-        this.activeConnection.set(session.connection.id);
+        this.enter(session.connection.id);
         this.setSession({ ...session, lastDatabase: name, open: { ...session.open, [name]: database } });
         this.recent.update(all => [database, ...all.filter(d => d !== database)]);
         if (!known) await database.reloadCatalog();
@@ -152,6 +155,11 @@ export class WorkspaceService {
             all[id] = { lastDatabase, databases: { ...all[id]?.databases, ...databases } };
         }
         return { connections: all, last: active ? { connection: active, onScreen: true } : last };
+    }
+
+    private enter(connection: string) {
+        this.activeConnection.set(connection);
+        this.lastVisit.set({ connection });
     }
 
     private setSession(session: Session) {

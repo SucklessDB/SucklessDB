@@ -29,7 +29,6 @@ tauri-specta = { version = "=2.0.0-rc.21", features = ["derive", "typescript"] }
 keyring = { version = "3.6.3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "io-util"] }
 mysql_async = { version = "0.36", default-features = false, features = ["minimal", "native-tls-tls"] }
-indexmap = { version = "2", features = ["serde"] }
 russh = "0.54"
 tauri-plugin-dialog = "2"
 tokio-postgres = "0.7"

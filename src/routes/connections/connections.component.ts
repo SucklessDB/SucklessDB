@@ -4,10 +4,8 @@ import {
     Component,
     computed,
     type ElementRef,
-    effect,
     inject,
     signal,
-    untracked,
     viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -83,10 +81,6 @@ export class ConnectionsComponent {
     constructor() {
         this.commands.provide(() => this.ownCommands());
         this.focus.focus('main');
-        effect(() => {
-            const attempt = this.connector.attempt();
-            if (attempt) untracked(() => this.service.selectedId.set(attempt.id));
-        });
     }
 
     protected select(id: string) {
