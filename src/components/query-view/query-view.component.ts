@@ -5,11 +5,11 @@ import { SqlEditorComponent } from '@/components/sql-editor/sql-editor.component
 import { plural } from '@/models/names';
 import type { QueryRun, QueryTab, Statement } from '@/models/query-tab';
 import { summary, writes } from '@/models/sql';
-import { type Command, CommandService, showKeys } from '@/services/command.service';
+import { type Command, CommandService } from '@/services/command.service';
 import { FocusService } from '@/services/focus.service';
 import { SettingsService } from '@/services/settings.service';
 import { DurationPipe } from '@/ui-utils/duration/duration.pipe';
-import { KeysPipe } from '@/ui-utils/keys/keys.pipe';
+import { ShortcutPipe } from '@/ui-utils/keys/shortcut.pipe';
 import { ResizeHandleComponent } from '@/ui-utils/resize-handle/resize-handle.component';
 
 /** The SQL editor with results under it. */
@@ -21,13 +21,14 @@ import { ResizeHandleComponent } from '@/ui-utils/resize-handle/resize-handle.co
         ConfirmSqlComponent,
         DataGridComponent,
         DurationPipe,
-        KeysPipe,
         ResizeHandleComponent,
+        ShortcutPipe,
         SqlEditorComponent,
     ],
     host: { class: 'flex min-h-0 flex-1 flex-col' },
 })
 export class QueryViewComponent {
+    private readonly commands = inject(CommandService);
     protected readonly focus = inject(FocusService);
     protected readonly settings = inject(SettingsService);
     public readonly tab = input.required<QueryTab>();
@@ -55,11 +56,11 @@ export class QueryViewComponent {
         () => {
             if (this.tab().runningId()) return [{ keys: 'Esc', label: 'stop' }];
             return [
-                { keys: showKeys('mod+Enter'), label: 'run' },
-                { keys: showKeys('mod+shift+Enter'), label: 'run all' },
+                { keys: this.commands.shown('runQuery', true), label: 'run' },
+                { keys: this.commands.shown('runScript', true), label: 'run all' },
                 this.grid()
                     ? { keys: 'Esc', label: 'to results' }
-                    : { keys: showKeys('mod+0'), label: 'to the sidebar' },
+                    : { keys: this.commands.shown('goToSidebar', true), label: 'to the sidebar' },
             ];
         },
     );
@@ -68,14 +69,14 @@ export class QueryViewComponent {
         () => (this.grid() ?? this.editor()).focus(),
         () => [
             { keys: 'Enter', label: 'to the query' },
-            { keys: 'Space', label: 'row detail' },
-            { keys: 'Y', label: 'copy' },
+            { keys: this.commands.shown('rowDetail'), label: 'row detail' },
+            { keys: this.commands.shown('copy'), label: 'copy' },
         ],
     );
 
     constructor() {
         this.focus.focus('editor');
-        inject(CommandService).provide(() => this.commands());
+        this.commands.provide(() => this.ownCommands());
     }
 
     protected async run(statements: Statement[]) {
@@ -119,13 +120,13 @@ export class QueryViewComponent {
         await this.tab().execute(statements);
     }
 
-    private commands(): Command[] {
+    private ownCommands(): Command[] {
         const tab = this.tab();
         const group = tab.title();
         const find: Command = {
             title: 'Find in the query',
             group,
-            keys: 'mod+f',
+            shortcut: 'findInQuery',
             keywords: 'search text',
             action: true,
             run: () => this.editor().find(),
@@ -136,7 +137,7 @@ export class QueryViewComponent {
                 {
                     title: 'Cancel the running query',
                     group,
-                    keys: 'mod+.',
+                    shortcut: 'cancelQuery',
                     keywords: 'stop',
                     action: true,
                     run: () => tab.cancel(),
@@ -147,7 +148,7 @@ export class QueryViewComponent {
             {
                 title: 'Run query',
                 group,
-                keys: 'mod+Enter',
+                shortcut: 'runQuery',
                 keywords: 'execute',
                 action: true,
                 run: () => this.editor().runCurrent(),
@@ -155,7 +156,7 @@ export class QueryViewComponent {
             {
                 title: 'Run the whole script',
                 group,
-                keys: 'mod+shift+Enter',
+                shortcut: 'runScript',
                 keywords: 'execute all',
                 action: true,
                 run: () => this.editor().runAll(),

@@ -16,9 +16,5 @@ export const routes: Routes = [
         path: 'settings',
         loadComponent: () => import('@/routes/settings/settings.component').then(m => m.SettingsComponent),
     },
-    {
-        path: 'shortcuts',
-        loadComponent: () => import('@/routes/shortcuts/shortcuts.component').then(m => m.ShortcutsComponent),
-    },
     { path: '**', redirectTo: 'connections', pathMatch: 'full' },
 ];

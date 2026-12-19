@@ -32,6 +32,7 @@
         @if (tab().columns().length) {
             <sdb-data-grid
                 [class.flex-none!]="!tab().rowCount()"
+                [title]="tab().title()"
                 [data]="tab()"
                 [cursor]="tab().cursor"
                 (focusin)="onGridEntered()"

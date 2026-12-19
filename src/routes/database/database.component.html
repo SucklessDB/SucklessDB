@@ -58,7 +58,7 @@
 <sdb-status-bar class="col-span-full">
     @if (unsaved(); as count) {
         <button type="button" class="btn btn-primary btn-xs" (click)="review()">
-            Review {{ plural(count, 'change') }} {{ 'mod+s' | keys }}
+            Review {{ plural(count, 'change') }} {{ 'save' | shortcut }}
         </button>
     }
     @if (table(); as tab) {

@@ -494,7 +494,7 @@ export function scenarios(dbType, port) {
     test('keeps tabs while switching and opens settings on the side', async () => {
         await page.locator('sdb-sql-editor .cm-content').click();
         await key('Mod+,');
-        await page.getByRole('heading', { name: 'Settings' }).waitFor();
+        await page.getByLabel('Settings', { exact: true }).waitFor();
         await key('Escape');
         await page.getByRole('tab', { name: 'Query 1', selected: true }).waitFor();
         await page.locator('.cm-content').getByText('delete from orders').waitFor();
@@ -504,6 +504,72 @@ export function scenarios(dbType, port) {
         await option(/Live.*connected/).waitFor();
         await key('Shift+X');
         await option(/Live.*connected/).waitFor({ state: 'detached' });
+    });
+
+    test('takes settings and shortcuts from a file', async () => {
+        const editor = page.getByLabel('Settings', { exact: true });
+        const status = page.locator('sdb-status-bar');
+        const replace = async text => {
+            await editor.click();
+            await key('Mod+a');
+            await key('Backspace');
+            // Pasted, so the editor does not add brackets of its own.
+            await page.evaluate(value => navigator.clipboard.writeText(value), text);
+            await key('Mod+v');
+        };
+        const { text: original } = await app.invoke('read_settings', {});
+        assert.match(original, /"rowHeight": "normal"/);
+
+        await option(/Local/).click();
+        await openTable('customers');
+        await key('Mod+,');
+        await editor.waitFor();
+        await replace('{\n  "rowHeight": "roomy",\n  "keys": { "undo": "x" }\n}');
+        await status.getByText('Line 3: "x" already belongs to closeTab').waitFor();
+        await key('Mod+s');
+        assert.equal((await app.invoke('read_settings', {})).text, original);
+        await replace('{\n  // mine\n  "rowHeight": "roomy",\n  "keys": { "rowDetail": "w", "newQuery": "cmd+shift+n", "filter": null }\n}');
+        await status.getByText('Not saved').waitFor();
+        await key('Mod+s');
+        await status.getByText('Saved', { exact: true }).waitFor();
+        await key('Escape');
+
+        const grid = page.locator('sdb-table-view sdb-data-grid');
+        await grid.waitFor();
+        assert.equal(await grid.evaluate(g => g.style.getPropertyValue('--row')), '38px');
+        await grid.focus();
+        await status.getByText('W row detail').waitFor();
+        await key('w');
+        await page.locator('sdb-row-detail').waitFor();
+        await key('w');
+        await page.locator('sdb-row-detail').waitFor({ state: 'detached' });
+        await key('Space');
+        await key('f');
+        assert.equal(await page.locator('sdb-row-detail').count(), 0);
+        assert.equal(await page.getByLabel('Filter').count(), 0);
+        await key('?');
+        await page.getByLabel('Search').fill('new query');
+        await page.getByRole('option', { name: /New query ⌘⇧N|New query Ctrl ⇧N/ }).waitFor();
+        await key('Escape');
+        const count = await page.getByRole('tab').count();
+        await key('Mod+Shift+n');
+        await page.waitForFunction(() => !!document.activeElement.closest('.cm-content'));
+        assert.equal(await page.getByRole('tab').count(), count + 1);
+        await key('Mod+w');
+
+        // Another program changes the file. A mistake in it keeps what worked.
+        await app.invoke('write_settings', { text: '{\n  "rowHeight": 5\n}' });
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await toast('settings.json, line 2: rowHeight has to be "compact", "normal" or "roomy"');
+        assert.equal(await grid.evaluate(g => g.style.getPropertyValue('--row')), '38px');
+        await app.invoke('write_settings', { text: original });
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await page.waitForFunction(() => document.querySelector('sdb-data-grid').style.getPropertyValue('--row') === '30px');
+        await key('x');
+        await key('Mod+k');
+        await write(page.getByLabel('Search'), 'all connections');
+        await key('Enter');
+        await option(/Local/).waitFor();
     });
 
     test('can be used without leaving the SQL editor', async () => {
@@ -556,6 +622,12 @@ export function scenarios(dbType, port) {
         await key(`Mod+${position + 1}`);
         await active(/^Query/);
         await inEditor();
+        // Undo still knows what was written before the other tab.
+        const whole = page.locator('.cm-content').getByText('select id, name from customers');
+        await key('Mod+z');
+        await whole.waitFor({ state: 'detached' });
+        await key('Mod+Shift+z');
+        await whole.waitFor();
         await key('Mod+0');
         await page.locator('sdb-sidebar [role=listbox]:focus').waitFor();
         await key('Mod+w');

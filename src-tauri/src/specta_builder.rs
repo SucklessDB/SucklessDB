@@ -2,7 +2,7 @@ use specta_typescript::{BigIntExportBehavior, Typescript};
 use tauri::Runtime;
 use tauri_specta::{collect_commands, Builder};
 
-use crate::commands::{connections, export, query, rows, structure};
+use crate::commands::{connections, export, query, rows, settings, structure};
 
 pub fn get_builder<R: Runtime>() -> Builder<R> {
     Builder::<R>::new().commands(collect_commands![
@@ -25,6 +25,8 @@ pub fn get_builder<R: Runtime>() -> Builder<R> {
         query::cancel_query,
         export::export_text,
         export::export_file,
+        settings::read_settings,
+        settings::write_settings,
     ])
 }
 

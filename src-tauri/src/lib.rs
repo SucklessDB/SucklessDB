@@ -42,6 +42,7 @@ pub fn run() {
                 secrets: Arc::new(Keychain { service: app.config().identifier.clone() }),
                 sessions: Sessions::default(),
                 known_hosts: paths.home_dir()?.join(".ssh/known_hosts"),
+                settings: paths.home_dir()?.join(".config/sucklessdb/settings.json"),
             });
             Ok(())
         })

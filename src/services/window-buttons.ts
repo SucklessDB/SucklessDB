@@ -1,6 +1,6 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { IS_MAC } from './command.service';
+import { IS_MAC } from './platform';
 
 /**
  * On macOS the window has no title bar, so its buttons lie over the top left corner of the page.

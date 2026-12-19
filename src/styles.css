@@ -38,6 +38,11 @@
     --noise: 0;
 }
 
+/* A shortcut that is turned off. */
+kbd:empty {
+    display: none;
+}
+
 /* While the buttons of the macOS window lie over the page. */
 @custom-variant buttons (:root.window-buttons
 &);

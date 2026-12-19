@@ -183,6 +183,22 @@ async exportFile(at: DatabaseRef, request: ExportRequest, path: string) : Promis
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async readSettings() : Promise<Result<SettingsFile, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("read_settings") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async writeSettings(text: string) : Promise<Result<null, AppError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("write_settings", { text }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -378,6 +394,14 @@ export type SchemaChange = { kind: "createTable"; name: ObjectName; columns: Col
  */
 export type SecretsInput = { password: string | null; sshPassword: string | null; sshPassphrase: string | null }
 export type ServerInfo = { version: string; databases: string[] }
+/**
+ * The file the user writes settings in. Only the frontend knows what they mean.
+ */
+export type SettingsFile = { path: string; 
+/**
+ * Null when there is no file yet.
+ */
+text: string | null }
 export type Sort = { column: string; descending: boolean }
 export type SshConfig = { host: string; port: number; username: string; keyFile: string | null }
 export type TableChanges = { relation: ObjectName; rows: RowChange[] }

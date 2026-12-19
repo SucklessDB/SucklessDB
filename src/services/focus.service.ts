@@ -4,6 +4,7 @@ import { afterNextRender, computed, DestroyRef, Injectable, Injector, inject, si
 export type Region = 'sidebar' | 'editor' | 'main';
 
 export interface Hint {
+    /** As printed on keys. Without any the hint is left out. */
     keys: string;
     label: string;
 }
@@ -23,7 +24,7 @@ export class FocusService {
     private readonly current = signal<Registration | undefined>(undefined);
 
     public readonly region = computed(() => this.current()?.region);
-    public readonly hints = computed(() => this.current()?.hints() ?? []);
+    public readonly hints = computed(() => (this.current()?.hints() ?? []).filter(hint => hint.keys));
 
     /** Call the result when the region gets the focus. */
     public register(region: Region, focus: () => void, hints: () => Hint[] = () => []): () => void {

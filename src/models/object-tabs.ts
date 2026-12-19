@@ -2,6 +2,7 @@ import { signal } from '@angular/core';
 import { commands, type ObjectRef } from '@tauri-bindings';
 import { call, messageOf } from '@/services/backend';
 import type { OpenDatabase } from './open-database';
+import type { EditorMemory } from './query-tab';
 
 /** The source of a view, function, procedure or trigger. Without an object it is a new one. */
 export class DefinitionTab {
@@ -13,7 +14,7 @@ export class DefinitionTab {
     public readonly draft;
     public readonly saving = signal(false);
     public readonly error = signal<string | undefined>(undefined);
-    public editorMemory?: unknown;
+    public readonly editorMemory: EditorMemory = {};
 
     constructor(
         public readonly database: OpenDatabase,

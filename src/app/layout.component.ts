@@ -7,7 +7,6 @@ import { messageOf } from '@/services/backend';
 import { type Command, CommandService } from '@/services/command.service';
 import { ConnectionsService } from '@/services/connections.service';
 import { ConnectorService } from '@/services/connector.service';
-import { SettingsService } from '@/services/settings.service';
 import { makeRoomForWindowButtons } from '@/services/window-buttons';
 import { WorkspaceService } from '@/services/workspace.service';
 import { ToastComponent } from '@/ui-utils/toast/toast.component';
@@ -22,7 +21,6 @@ import { ToastService } from '@/ui-utils/toast/toast.service';
 export class LayoutComponent {
     private readonly router = inject(Router);
     private readonly location = inject(Location);
-    private readonly settings = inject(SettingsService);
     private readonly workspace = inject(WorkspaceService);
     private readonly connections = inject(ConnectionsService);
     private readonly connector = inject(ConnectorService);
@@ -88,31 +86,14 @@ export class LayoutComponent {
 
     private general(): Command[] {
         const group = 'Commands';
-        const vim = this.settings.value().vimKeys;
         return [
             {
                 title: 'Settings',
                 group,
-                keys: 'mod+,',
-                keywords: 'config preferences',
+                keys: ['mod+,'],
+                keywords: 'config preferences keyboard shortcuts keys vim json',
                 action: true,
                 run: () => this.router.navigate(['/settings']),
-            },
-            {
-                title: 'Keyboard shortcuts',
-                group,
-                keys: '?',
-                keywords: 'keys help',
-                action: true,
-                run: () => this.router.navigate(['/shortcuts']),
-            },
-            {
-                title: `${vim ? 'Turn off' : 'Turn on'} H J K L movement`,
-                group,
-                keywords: 'vim',
-                action: true,
-                quiet: true,
-                run: () => this.settings.update({ vimKeys: !vim }),
             },
             { title: 'Go back', group, quiet: true, action: true, run: () => this.location.back() },
         ];

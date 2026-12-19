@@ -17,10 +17,11 @@ import { LogoComponent } from '@/components/logo/logo.component';
 import { StatusBarComponent } from '@/components/status-bar/status-bar.component';
 import { plural } from '@/models/names';
 import { messageOf } from '@/services/backend';
-import { type Command, CommandService, IS_MAC } from '@/services/command.service';
+import { type Command, CommandService, showKeys } from '@/services/command.service';
 import { ConnectionsService } from '@/services/connections.service';
 import { type Attempt, ConnectorService } from '@/services/connector.service';
 import { FocusService } from '@/services/focus.service';
+import { IS_MAC } from '@/services/platform';
 import { WorkspaceService } from '@/services/workspace.service';
 import { AutofocusDirective } from '@/ui-utils/autofocus/autofocus.directive';
 import { ToastService } from '@/ui-utils/toast/toast.service';
@@ -70,9 +71,9 @@ export class ConnectionsComponent {
                 ? []
                 : [
                       { keys: 'Enter', label: 'connect' },
-                      { keys: 'E', label: 'edit' },
-                      { keys: 'N', label: 'new' },
-                      { keys: '?', label: 'shortcuts' },
+                      { keys: this.commands.shown('edit'), label: 'edit' },
+                      { keys: this.commands.shown('new'), label: 'new' },
+                      { keys: showKeys('mod+k'), label: 'all commands' },
                   ],
     );
 
@@ -191,7 +192,7 @@ export class ConnectionsComponent {
             {
                 title: 'New connection',
                 group,
-                keys: 'n',
+                shortcut: 'new',
                 keywords: 'add database',
                 action: true,
                 run: () => this.openNew(),
@@ -203,7 +204,7 @@ export class ConnectionsComponent {
             {
                 title: `Edit ${name}`,
                 group,
-                keys: 'e',
+                shortcut: 'edit',
                 keywords: 'change password host',
                 action: true,
                 run: () => this.unroll('form'),
@@ -211,7 +212,7 @@ export class ConnectionsComponent {
             {
                 title: `Delete ${name}`,
                 group,
-                keys: 'Backspace',
+                shortcut: 'delete',
                 keywords: 'remove',
                 action: true,
                 run: () => this.unroll('delete'),
@@ -225,7 +226,7 @@ export class ConnectionsComponent {
         return {
             title: `Disconnect ${connection.config.name}`,
             group: 'Commands',
-            keys: 'shift+x',
+            shortcut: 'disconnect',
             keywords: 'close',
             action: true,
             run: () => this.workspace.disconnect(connection.id),

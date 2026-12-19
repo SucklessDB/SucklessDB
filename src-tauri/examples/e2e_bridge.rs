@@ -36,6 +36,7 @@ fn main() {
         secrets: Arc::new(MemorySecrets::default()),
         sessions: Sessions::default(),
         known_hosts: data.path().join("known_hosts"),
+        settings: data.path().join("settings.json"),
     });
     let window = WebviewWindowBuilder::new(&app, "main", Default::default()).build().expect("no window");
 

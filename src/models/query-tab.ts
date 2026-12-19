@@ -45,6 +45,11 @@ export class QueryRun implements GridData {
     }
 }
 
+/** The editor writes its undo history here while it goes away, which is too late for an output. */
+export interface EditorMemory {
+    state?: unknown;
+}
+
 export interface Statement {
     sql: string;
     offset: number;
@@ -62,7 +67,7 @@ export class QueryTab {
     public readonly run = computed(() => this.runs()[this.selected()]);
     public readonly title = signal('');
     /** The editor's undo history, kept while another tab is on screen. */
-    public editorMemory?: unknown;
+    public readonly editorMemory: EditorMemory = {};
 
     constructor(
         public readonly database: OpenDatabase,

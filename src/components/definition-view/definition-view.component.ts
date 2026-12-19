@@ -17,7 +17,7 @@ import type { DefinitionTab } from '@/models/object-tabs';
 import { ClipboardService } from '@/services/clipboard.service';
 import { type Command, CommandService } from '@/services/command.service';
 import { FocusService } from '@/services/focus.service';
-import { KeysPipe } from '@/ui-utils/keys/keys.pipe';
+import { ShortcutPipe } from '@/ui-utils/keys/shortcut.pipe';
 import { ToastService } from '@/ui-utils/toast/toast.service';
 
 interface Link {
@@ -31,11 +31,12 @@ interface Link {
     selector: 'sdb-definition-view',
     templateUrl: './definition-view.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [ConfirmSqlComponent, KeysPipe, SqlCodeComponent, SqlEditorComponent],
+    imports: [ConfirmSqlComponent, ShortcutPipe, SqlCodeComponent, SqlEditorComponent],
     host: { class: 'flex min-h-0 flex-1 flex-col' },
 })
 export class DefinitionViewComponent {
     private readonly clipboard = inject(ClipboardService);
+    private readonly commandService = inject(CommandService);
     private readonly focus = inject(FocusService);
     private readonly toasts = inject(ToastService);
     public readonly tab = input.required<DefinitionTab>();
@@ -51,8 +52,8 @@ export class DefinitionViewComponent {
         () =>
             this.tab().draft() === undefined
                 ? [
-                      { keys: 'E', label: 'edit' },
-                      { keys: 'Y', label: 'copy' },
+                      { keys: this.commandService.shown('edit'), label: 'edit' },
+                      { keys: this.commandService.shown('copy'), label: 'copy' },
                   ]
                 : [{ keys: 'Esc', label: 'cancel' }],
     );
@@ -80,7 +81,7 @@ export class DefinitionViewComponent {
 
     constructor() {
         this.focus.focus('main');
-        inject(CommandService).provide(() => this.commands());
+        this.commandService.provide(() => this.commands());
     }
 
     protected async save() {
@@ -136,7 +137,7 @@ export class DefinitionViewComponent {
                 {
                     title: `Save ${group}`,
                     group,
-                    keys: 'mod+s',
+                    shortcut: ['save', 'runQuery'],
                     keywords: 'create apply',
                     action: true,
                     run: () => this.save(),
@@ -149,7 +150,7 @@ export class DefinitionViewComponent {
             {
                 title: 'Edit definition',
                 group,
-                keys: 'e',
+                shortcut: 'edit',
                 keywords: 'change alter source',
                 action: true,
                 run: () => this.edit(),
@@ -157,7 +158,7 @@ export class DefinitionViewComponent {
             {
                 title: 'Copy definition',
                 group,
-                keys: 'y',
+                shortcut: 'copy',
                 keywords: 'sql source',
                 action: true,
                 run: () => this.clipboard.copy(sql),

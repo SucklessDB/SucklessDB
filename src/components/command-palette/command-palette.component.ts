@@ -86,6 +86,11 @@ export class CommandPaletteComponent {
         } else if (event.key === 'Enter') {
             event.preventDefault();
             this.choose(this.items()[this.selected()], event.metaKey || event.ctrlKey);
+        } else if (event.key === 'Escape') {
+            // The dialog would say it is closed a moment later, and the next key would get lost.
+            event.preventDefault();
+            this.closed();
+            this.dialog().nativeElement.close();
         }
     }
 

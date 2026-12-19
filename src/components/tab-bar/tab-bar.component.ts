@@ -9,14 +9,14 @@ import {
 } from '@angular/core';
 import type { OpenDatabase, Tab } from '@/models/open-database';
 import type { TableView } from '@/models/table-tab';
-import { KeysPipe } from '@/ui-utils/keys/keys.pipe';
+import { ShortcutPipe } from '@/ui-utils/keys/shortcut.pipe';
 
 /** Open tabs, and on the right what can be done with the active one. */
 @Component({
     selector: 'sdb-tab-bar',
     templateUrl: './tab-bar.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [KeysPipe],
+    imports: [ShortcutPipe],
     host: { class: 'flex h-[46px] flex-none border-b border-base-content/10 bg-base-200' },
 })
 export class TabBarComponent {

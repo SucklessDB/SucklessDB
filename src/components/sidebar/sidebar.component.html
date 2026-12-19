@@ -59,7 +59,7 @@
                         type="button"
                         class="ml-auto hidden size-5 place-items-center rounded text-base leading-none group-hover/row:grid hover:bg-base-content/15"
                         tabindex="-1"
-                        [title]="'New ' + row.section + ' (N)'"
+                        [title]="'New ' + row.section + ('new' | shortcut: true)"
                         [attr.aria-label]="'New ' + row.section"
                         (click)="create(row.section); $event.stopPropagation()"
                     >
@@ -76,7 +76,7 @@
                         type="button"
                         class="hidden size-5 place-items-center rounded group-hover/row:grid hover:bg-base-content/15"
                         tabindex="-1"
-                        title="Edit structure (E)"
+                        [title]="'Edit structure' + ('edit' | shortcut: true)"
                         [attr.aria-label]="'Edit structure of ' + row.name"
                         (click)="edit(row); $event.stopPropagation()"
                     >

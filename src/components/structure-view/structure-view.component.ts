@@ -54,9 +54,9 @@ export class StructureViewComponent {
                 ? []
                 : [
                       { keys: 'Enter', label: 'edit' },
-                      { keys: 'N', label: 'new' },
-                      { keys: '⌫', label: 'drop' },
-                      { keys: 'D', label: 'data' },
+                      { keys: this.keyboard.shown('new'), label: 'new' },
+                      { keys: this.keyboard.shown('delete'), label: 'drop' },
+                      { keys: this.keyboard.shown('toggleStructure'), label: 'data' },
                   ],
     );
 
@@ -113,9 +113,9 @@ export class StructureViewComponent {
         }
         const part = this.parts()[this.selected()];
         const keys = keysOf(event);
-        if (keys === 'Enter' || keys === 'e' || keys === 'F2') this.open();
-        else if (keys === 'n') this.add(part?.kind === 'table' ? 'column' : (part?.kind ?? 'column'));
-        else if ((keys === 'Backspace' || keys === 'Delete') && part?.name) this.open(true);
+        if (keys === 'Enter' || keys === 'F2' || this.keyboard.is(event, 'edit')) this.open();
+        else if (this.keyboard.is(event, 'new')) this.add(part?.kind === 'table' ? 'column' : (part?.kind ?? 'column'));
+        else if (this.keyboard.is(event, 'delete') && part?.name) this.open(true);
         else return false;
         return true;
     }
@@ -147,7 +147,7 @@ export class StructureViewComponent {
             {
                 title: 'Copy DDL',
                 group,
-                keys: 'y',
+                shortcut: 'copy',
                 keywords: 'create table schema',
                 action: true,
                 run: () => this.copyDefinition(),

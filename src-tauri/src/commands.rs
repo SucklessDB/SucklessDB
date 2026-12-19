@@ -4,6 +4,7 @@ pub mod connections;
 pub mod export;
 pub mod query;
 pub mod rows;
+pub mod settings;
 pub mod structure;
 
 use std::{path::PathBuf, sync::Arc};
@@ -23,6 +24,7 @@ pub struct AppState {
     pub secrets: Arc<dyn SecretStore>,
     pub sessions: Sessions,
     pub known_hosts: PathBuf,
+    pub settings: PathBuf,
 }
 
 /// One database of one connected server.

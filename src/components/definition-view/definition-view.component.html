@@ -6,8 +6,6 @@
         [dialect]="tab().database.dialect"
         [catalog]="tab().database.catalog()"
         [memory]="tab().editorMemory"
-        (remembered)="tab().editorMemory = $event"
-        (run)="save()"
         (left)="cancel()"
         (focusin)="onEntered()"
     />
@@ -28,7 +26,7 @@
         } @else {
             <div class="flex items-center gap-2">
                 <button type="button" class="btn btn-primary btn-sm" [disabled]="tab().saving()" (click)="save()">
-                    Save <kbd class="kbd kbd-xs text-base-content">{{ 'mod+s' | keys }}</kbd>
+                    Save <kbd class="kbd kbd-xs text-base-content">{{ 'save' | shortcut }}</kbd>
                 </button>
                 <button type="button" class="btn btn-ghost btn-sm" (click)="cancel()">Cancel <kbd class="kbd kbd-xs">Esc</kbd></button>
                 @if (tab().saving()) {
@@ -47,7 +45,7 @@
                 </span>
             }
             @if (tab().sql()) {
-                <button type="button" class="btn btn-xs" (click)="edit()">Edit <kbd class="kbd kbd-xs">E</kbd></button>
+                <button type="button" class="btn btn-xs" (click)="edit()">Edit <kbd class="kbd kbd-xs">{{ 'edit' | shortcut }}</kbd></button>
             }
         </div>
         @if (tab().sql(); as sql) {

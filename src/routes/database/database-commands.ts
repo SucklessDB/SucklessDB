@@ -1,5 +1,6 @@
 import { displayName, findRelation, objectLabel, plural } from '@/models/names';
 import type { OpenDatabase, Tab } from '@/models/open-database';
+import type { Action } from '@/models/shortcuts';
 import { filterValue, type TableTab } from '@/models/table-tab';
 import type { TemplateKind } from '@/models/templates';
 import type { ClipboardService } from '@/services/clipboard.service';
@@ -69,10 +70,10 @@ function objects(database: OpenDatabase, focus: FocusService): Command[] {
 
 /** Found by typing. Number keys reach the first nine. */
 function openTabs(database: OpenDatabase): Command[] {
-    const next = (title: string, keys: string, step: 1 | -1): Command => ({
+    const next = (title: string, shortcut: Action, step: 1 | -1): Command => ({
         title,
         group: 'Commands',
-        keys,
+        shortcut,
         quiet: true,
         run: () => {
             finishTyping();
@@ -86,8 +87,7 @@ function openTabs(database: OpenDatabase): Command[] {
             group: 'Open tabs',
             hint: 'Open tab',
             quiet: true,
-            keys: i < 9 ? String(i + 1) : undefined,
-            keysWhileTyping: i < 9 ? `mod+${i + 1}` : undefined,
+            keys: i < 9 ? [`${i + 1}`, `mod+${i + 1}`] : [],
             run: () => {
                 finishTyping();
                 database.activate(tab);
@@ -95,13 +95,7 @@ function openTabs(database: OpenDatabase): Command[] {
         };
     });
     if (tabs.length < 2) return tabs;
-    return [
-        ...tabs,
-        next('Previous tab', 'mod+ArrowLeft', -1),
-        next('Next tab', 'mod+ArrowRight', 1),
-        next('Previous tab', 'ctrl+shift+Tab', -1),
-        next('Next tab', 'ctrl+Tab', 1),
-    ];
+    return [...tabs, next('Previous tab', 'previousTab', -1), next('Next tab', 'nextTab', 1)];
 }
 
 function tableCommands(tab: TableTab, focus: FocusService, clipboard: ClipboardService): Command[] {
@@ -111,28 +105,36 @@ function tableCommands(tab: TableTab, focus: FocusService, clipboard: ClipboardS
     const isTable = tab.isTable();
     const structure = isTable ? 'structure' : 'definition';
     if (tab.view() === 'structure') {
-        return [{ title: 'Show data', group, keys: 'd', keywords: 'rows', action, run: () => tab.view.set('data') }];
+        return [
+            {
+                title: 'Show data',
+                group,
+                shortcut: 'toggleStructure',
+                keywords: 'rows',
+                action,
+                run: () => tab.view.set('data'),
+            },
+        ];
     }
     const filter = () => {
         tab.filterOpen.set(true);
         focus.focus('editor');
     };
     const commands: Command[] = [
-        { title: 'Filter rows', group, keys: 'f', keywords: 'where search', action, run: filter },
-        { title: 'Filter rows', group, keys: 'mod+f', quiet: true, run: filter },
+        { title: 'Filter rows', group, shortcut: 'filter', keywords: 'where search', action, run: filter },
         {
             title: `Show ${structure}`,
             group,
-            keys: 'd',
+            shortcut: 'toggleStructure',
             keywords: 'columns schema alter sql',
             action,
             run: () => tab.view.set('structure'),
         },
-        { title: 'Reload rows', group, keys: 'r', keywords: 'refresh', action, run: () => tab.reload() },
+        { title: 'Reload rows', group, shortcut: 'reloadRows', keywords: 'refresh', action, run: () => tab.reload() },
         {
             title: 'Open in another tab',
             group,
-            keys: 'n',
+            shortcut: 'openInNewTab',
             keywords: 'duplicate second',
             action,
             run: () => {
@@ -146,11 +148,11 @@ function tableCommands(tab: TableTab, focus: FocusService, clipboard: ClipboardS
         commands.push({ title: 'Clear filter', group, keywords: 'reset all', action, run: () => tab.setFilter('') });
     if (isTable) {
         commands.push(
-            { title: 'Add row', group, keys: 'a', keywords: 'insert new', action, run: () => tab.insertRow() },
+            { title: 'Add row', group, shortcut: 'addRow', keywords: 'insert new', action, run: () => tab.insertRow() },
             {
                 title: 'Copy rows to another database',
                 group,
-                keys: 'c',
+                shortcut: 'copyToDatabase',
                 keywords: 'transfer move',
                 action,
                 run: () => database.togglePanel('copy'),
@@ -182,12 +184,11 @@ function rowCommands(tab: TableTab, clipboard: ClipboardService): Command[] {
         const { first, last } = tab.cursor.range();
         const title = `Delete ${last > first ? plural(last - first + 1, 'row') : 'row'}`;
         commands.push(
-            { ...shared, title, keys: 'Backspace', keywords: 'remove', run: () => tab.toggleDeleted() },
-            { ...shared, title, keys: 'Delete', run: () => tab.toggleDeleted() },
+            { ...shared, title, shortcut: 'delete', keywords: 'remove', run: () => tab.toggleDeleted() },
             {
                 ...shared,
                 title: 'Duplicate row',
-                keys: 'shift+a',
+                shortcut: 'duplicateRow',
                 keywords: 'copy clone',
                 run: () => tab.insertRow(row),
             },
@@ -206,7 +207,7 @@ function general(database: OpenDatabase, tab: Tab | undefined): Command[] {
     if (tab?.kind === 'table' || (tab?.kind === 'query' && tab.run()?.result()?.columns.length)) {
         add({
             title: 'Export to CSV or SQL',
-            keys: 'mod+e',
+            shortcut: 'export',
             keywords: 'download save dump',
             run: () => database.togglePanel('export'),
         });
@@ -214,18 +215,17 @@ function general(database: OpenDatabase, tab: Tab | undefined): Command[] {
     if (changes) {
         add({
             title: `Review ${plural(changes, 'change')}`,
-            keys: 'mod+s',
+            shortcut: 'save',
             keywords: 'save commit',
             run: () => review(database),
         });
     } else {
         // Typing is committed when a cell loses the focus, so there may be something to save after all.
-        add({ title: 'Review changes', keys: 'mod+s', quiet: true, run: () => review(database) });
+        add({ title: 'Review changes', shortcut: 'save', quiet: true, run: () => review(database) });
     }
     add({
         title: 'New query',
-        keys: 'q',
-        keysWhileTyping: 'mod+t',
+        shortcut: 'newQuery',
         keywords: 'sql editor',
         run: () => {
             finishTyping();
@@ -236,18 +236,23 @@ function general(database: OpenDatabase, tab: Tab | undefined): Command[] {
     for (const kind of TEMPLATE_KINDS) {
         add({ title: `New ${kind}`, quiet: true, keywords: 'create add', run: () => database.openNewObject(kind) });
     }
-    add({ title: 'Undo last change', keys: 'u', quiet: true, keywords: 'revert back', run: () => undo(database) });
+    add({
+        title: 'Undo last change',
+        shortcut: 'undo',
+        quiet: true,
+        keywords: 'revert back',
+        run: () => undo(database),
+    });
     add({
         title: 'Reload structure',
-        keys: 'shift+r',
+        shortcut: 'reloadStructure',
         quiet: true,
         keywords: 'refresh catalog',
         run: () => database.reloadCatalog(),
     });
     add({
         title: 'Reopen closed tab',
-        keys: 'shift+t',
-        keysWhileTyping: 'mod+shift+t',
+        shortcut: 'reopenTab',
         quiet: true,
         keywords: 'undo restore',
         run: () => {
@@ -258,8 +263,7 @@ function general(database: OpenDatabase, tab: Tab | undefined): Command[] {
     if (tab) {
         add({
             title: 'Close tab',
-            keys: 'x',
-            keysWhileTyping: 'mod+w',
+            shortcut: 'closeTab',
             quiet: true,
             run: () => {
                 finishTyping();

@@ -17,6 +17,7 @@ import { FocusService, type Hint } from '@/services/focus.service';
 import { SettingsService } from '@/services/settings.service';
 import { WorkspaceService } from '@/services/workspace.service';
 import { KeysPipe } from '@/ui-utils/keys/keys.pipe';
+import { ShortcutPipe } from '@/ui-utils/keys/shortcut.pipe';
 import { type ItemRow, type SectionKey, type SidebarRow, sidebarRows } from './sidebar-rows';
 
 /** Databases of the server and everything in the open one. */
@@ -24,7 +25,7 @@ import { type ItemRow, type SectionKey, type SidebarRow, sidebarRows } from './s
     selector: 'sdb-sidebar',
     templateUrl: './sidebar.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [KeysPipe, LogoComponent],
+    imports: [KeysPipe, LogoComponent, ShortcutPipe],
     host: { class: 'flex min-h-0 min-w-0 flex-col border-r border-base-content/10 bg-base-200' },
 })
 export class SidebarComponent {
@@ -144,9 +145,9 @@ export class SidebarComponent {
         const isObject = row.kind === 'item' && !!row.object;
         if (keys === 'Enter' && row.kind === 'section') this.toggle(row.section, !row.open);
         else if ((keys === 'Enter' || keys === 'mod+Enter') && row.kind === 'item') this.open(row, keys !== 'Enter');
-        else if (keys === 'n' && row.section !== 'database') this.create(row.section);
-        else if (keys === 'e' && isObject) this.edit(row);
-        else if ((keys === 'Backspace' || keys === 'Delete') && isObject && row.object)
+        else if (this.commands.is(event, 'new') && row.section !== 'database') this.create(row.section);
+        else if (this.commands.is(event, 'edit') && isObject) this.edit(row);
+        else if (this.commands.is(event, 'delete') && isObject && row.object)
             this.workspace.database()?.drop(row.object);
         else return false;
         return true;
@@ -169,9 +170,13 @@ export class SidebarComponent {
         const hints: Hint[] = [
             { keys: 'Enter', label: row?.kind === 'section' ? (row.open ? 'fold' : 'unfold') : 'open' },
         ];
-        if (row && row.section !== 'database') hints.push({ keys: 'N', label: `new ${row.section}` });
+        if (row && row.section !== 'database')
+            hints.push({ keys: this.commands.shown('new'), label: `new ${row.section}` });
         if (row?.kind === 'item' && row.object)
-            hints.push({ keys: 'E', label: row.section === 'table' ? 'structure' : 'definition' });
+            hints.push({
+                keys: this.commands.shown('edit'),
+                label: row.section === 'table' ? 'structure' : 'definition',
+            });
         if (this.workspace.database()?.active()) hints.push({ keys: '→', label: 'to the tab' });
         return hints;
     }

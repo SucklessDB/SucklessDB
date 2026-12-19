@@ -17,7 +17,7 @@
                 class="grid size-5 place-items-center rounded text-base leading-none hover:bg-base-content/15 group-hover/tab:opacity-100"
                 [class.opacity-0]="!active"
                 tabindex="-1"
-                title="Close (X)"
+                [title]="'Close' + ('closeTab' | shortcut: true)"
                 [attr.aria-label]="'Close ' + tab.title()"
                 (click)="database().close(tab); $event.stopPropagation()"
             >
@@ -33,7 +33,7 @@
             <button
                 type="button"
                 class="h-7 rounded px-2 text-base-content/60 hover:text-base-content aria-pressed:bg-base-300 aria-pressed:text-base-content"
-                title="Switch between the two (D)"
+                [title]="'Switch between the two' + ('toggleStructure' | shortcut: true)"
                 [attr.aria-pressed]="tab.view() === view"
                 (click)="tab.view.set(view)"
             >
@@ -45,7 +45,7 @@
         <button
             type="button"
             class="ml-1.5 flex h-7 items-center gap-1.5 rounded px-2 text-base-content/60 hover:text-base-content aria-expanded:bg-base-300 aria-expanded:text-base-content"
-            [title]="'Export to CSV or SQL (' + ('mod+e' | keys) + ')'"
+            [title]="'Export to CSV or SQL' + ('export' | shortcut: true)"
             [attr.aria-expanded]="database().panel() === 'export'"
             (click)="database().togglePanel('export')"
         >

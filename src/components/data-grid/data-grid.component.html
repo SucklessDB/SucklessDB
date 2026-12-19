@@ -71,7 +71,7 @@
                                 type="button"
                                 class="open-link"
                                 tabindex="-1"
-                                title="Open the linked row (O)"
+                                [title]="'Open the linked row' + ('openLink' | shortcut: true)"
                                 aria-label="Open the linked row"
                                 (click)="openLink($event, item.index, $index)"
                             >

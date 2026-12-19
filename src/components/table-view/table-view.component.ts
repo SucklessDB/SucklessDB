@@ -13,6 +13,7 @@ import { DefinitionViewComponent } from '@/components/definition-view/definition
 import { StructureViewComponent } from '@/components/structure-view/structure-view.component';
 import type { RowLink } from '@/models/grid';
 import type { TableTab } from '@/models/table-tab';
+import { CommandService } from '@/services/command.service';
 import { FocusService, type Hint } from '@/services/focus.service';
 
 /** Rows of a table or a view, with the filter above them. The other side shows the structure. */
@@ -25,6 +26,7 @@ import { FocusService, type Hint } from '@/services/focus.service';
 })
 export class TableViewComponent {
     private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    private readonly commands = inject(CommandService);
     protected readonly focus = inject(FocusService);
     public readonly tab = input.required<TableTab>();
 
@@ -79,15 +81,16 @@ export class TableViewComponent {
 
     private hints(): Hint[] {
         const tab = this.tab();
-        if (!tab.rowCount()) return [{ keys: 'F', label: 'filter' }];
+        if (!tab.rowCount()) return [{ keys: this.commands.shown('filter'), label: 'filter' }];
         const hints: Hint[] = [];
         if (tab.isTable()) hints.push({ keys: 'Enter', label: 'edit' });
-        if (tab.isLink(tab.cursor.column())) hints.push({ keys: 'O', label: 'open linked row' });
+        if (tab.isLink(tab.cursor.column()))
+            hints.push({ keys: this.commands.shown('openLink'), label: 'open linked row' });
         hints.push(
-            { keys: 'Space', label: tab.cursor.detailOpen() ? 'close detail' : 'row detail' },
-            { keys: 'F', label: 'filter' },
+            { keys: this.commands.shown('rowDetail'), label: tab.cursor.detailOpen() ? 'close detail' : 'row detail' },
+            { keys: this.commands.shown('filter'), label: 'filter' },
         );
-        if (tab.isTable()) hints.push({ keys: 'A', label: 'add row' });
+        if (tab.isTable()) hints.push({ keys: this.commands.shown('addRow'), label: 'add row' });
         return hints;
     }
 }

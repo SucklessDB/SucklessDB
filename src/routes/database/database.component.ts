@@ -19,6 +19,7 @@ import { SettingsService } from '@/services/settings.service';
 import { WorkspaceService } from '@/services/workspace.service';
 import { DurationPipe } from '@/ui-utils/duration/duration.pipe';
 import { KeysPipe } from '@/ui-utils/keys/keys.pipe';
+import { ShortcutPipe } from '@/ui-utils/keys/shortcut.pipe';
 import { ResizeHandleComponent } from '@/ui-utils/resize-handle/resize-handle.component';
 import { databaseCommands } from './database-commands';
 
@@ -38,6 +39,7 @@ import { databaseCommands } from './database-commands';
         QueryViewComponent,
         ResizeHandleComponent,
         ReviewPanelComponent,
+        ShortcutPipe,
         SidebarComponent,
         StatusBarComponent,
         TabBarComponent,
@@ -107,20 +109,19 @@ export class DatabaseComponent {
             {
                 title: 'All connections',
                 group,
-                keys: 'shift+0',
+                shortcut: 'goToConnections',
                 keywords: 'home list switch',
                 run: () => this.workspace.home(),
             },
             {
                 title: 'Go to the sidebar',
                 group,
-                keys: 's',
-                keysWhileTyping: 'mod+0',
+                shortcut: 'goToSidebar',
                 quiet: true,
                 action: true,
                 run: () => this.focus.focus('sidebar'),
             },
-            { title: 'Back', group, keys: 'Escape', quiet: true, run: () => this.back() },
+            { title: 'Back', group, keys: ['Escape'], quiet: true, run: () => this.back() },
             {
                 title: 'Reload databases',
                 group,
@@ -140,7 +141,7 @@ export class DatabaseComponent {
             title: unsaved ? `Disconnect and lose ${plural(unsaved, 'unsaved change')}` : 'Disconnect',
             group: 'Commands',
             // Not by a single key when it would throw work away.
-            keys: unsaved ? undefined : 'shift+x',
+            shortcut: unsaved ? undefined : 'disconnect',
             quiet: !!this.database(),
             action: true,
             keywords: 'close',

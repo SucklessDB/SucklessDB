@@ -20,8 +20,9 @@ import { RowDetailComponent } from '@/components/row-detail/row-detail.component
 import { choicesOf, parseCell } from '@/models/cell-value';
 import type { GridCursor, GridData, GridRow, RowLink } from '@/models/grid';
 import { ClipboardService } from '@/services/clipboard.service';
-import { CommandService, keysOf } from '@/services/command.service';
+import { type Command, CommandService, keysOf } from '@/services/command.service';
 import { ROW_HEIGHTS, SettingsService } from '@/services/settings.service';
+import { ShortcutPipe } from '@/ui-utils/keys/shortcut.pipe';
 import { ResizeHandleComponent } from '@/ui-utils/resize-handle/resize-handle.component';
 import { ToastService } from '@/ui-utils/toast/toast.service';
 import { fittingWidth, MIN_WIDTH, startingWidths } from './column-widths';
@@ -39,7 +40,7 @@ const LOAD_AHEAD = 40;
     templateUrl: './data-grid.component.html',
     styleUrl: './data-grid.component.css',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [CellEditorComponent, ResizeHandleComponent, RowDetailComponent],
+    imports: [CellEditorComponent, ResizeHandleComponent, RowDetailComponent, ShortcutPipe],
     host: {
         class: 'block min-h-0 min-w-0 flex-1 overflow-auto outline-none',
         tabindex: '0',
@@ -57,6 +58,8 @@ export class DataGridComponent {
     private readonly toasts = inject(ToastService);
     protected readonly settings = inject(SettingsService);
 
+    /** What the rows belong to. */
+    public readonly title = input.required<string>();
     public readonly data = input.required<GridData>();
     public readonly cursor = input.required<GridCursor>();
     public readonly followed = output<RowLink>();
@@ -115,6 +118,7 @@ export class DataGridComponent {
         );
         observer.observe(this.host);
         inject(DestroyRef).onDestroy(() => observer.disconnect());
+        this.commands.provide(() => this.ownCommands());
         afterNextRender(() => this.reveal());
 
         effect(() => {
@@ -148,6 +152,7 @@ export class DataGridComponent {
     public setNull() {
         const { row, column } = this.current();
         if (!row) return;
+        if (this.editing()) this.cancelEdit();
         const definition = this.data().definitionOf?.(column);
         const reason =
             this.data().readOnlyReason?.(row, column) ??
@@ -270,7 +275,8 @@ export class DataGridComponent {
 
     protected onKeydown(event: KeyboardEvent) {
         if (event.target !== this.host) return;
-        if (this.isResult() && ['Enter', 'F2', 'e'].includes(keysOf(event))) {
+        const isEdit = ['Enter', 'F2'].includes(keysOf(event)) || this.commands.is(event, 'edit');
+        if (this.isResult() && isEdit) {
             event.preventDefault();
             this.queryWanted.emit();
             return;
@@ -300,16 +306,62 @@ export class DataGridComponent {
         const action = {
             Enter: () => this.editHere(),
             F2: () => this.editHere(),
-            ' ': () => cursor.detailOpen.update(open => !open),
-            o: () => this.follow(),
-            t: () => this.sort(column),
-            y: () => this.copy(),
             'mod+c': () => this.copy(),
             'mod+a': () => cursor.selectAll(this.data()),
-            'mod+Backspace': () => this.setNull(),
         }[keys];
         action?.();
         return !!action;
+    }
+
+    private ownCommands(): Command[] {
+        const data = this.data();
+        const cursor = this.cursor();
+        if (!data.rowCount()) return [];
+        const column = cursor.column();
+        const name = data.columns()[column]?.name;
+        const { first, last } = cursor.range();
+        const shared = { group: this.title(), quiet: true, action: true };
+        const commands: Command[] = [
+            {
+                ...shared,
+                title: cursor.detailOpen() ? 'Close row detail' : 'Row detail',
+                shortcut: 'rowDetail',
+                keywords: 'show whole value',
+                run: () => cursor.detailOpen.update(open => !open),
+            },
+            {
+                ...shared,
+                title: last > first ? `Copy ${last - first + 1} rows` : `Copy ${name}`,
+                shortcut: 'copy',
+                keywords: 'cell value clipboard',
+                run: () => this.copy(),
+            },
+        ];
+        if (data.isLink?.(column))
+            commands.push({
+                ...shared,
+                title: 'Open linked row',
+                shortcut: 'openLink',
+                keywords: 'follow foreign key',
+                run: () => this.follow(),
+            });
+        if (data.toggleSort)
+            commands.push({
+                ...shared,
+                title: `Sort by ${name}`,
+                shortcut: 'sortColumn',
+                keywords: 'order',
+                run: () => this.sort(column),
+            });
+        if (data.setCell)
+            commands.push({
+                ...shared,
+                title: `Set ${name} to NULL`,
+                shortcut: 'setNull',
+                keywords: 'empty clear',
+                run: () => this.setNull(),
+            });
+        return commands;
     }
 
     /** With the detail open, editing happens there. */

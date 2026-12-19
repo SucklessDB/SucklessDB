@@ -1,11 +1,9 @@
-import { effect, Injectable, signal } from '@angular/core';
+import { computed, effect, Injectable, inject, signal } from '@angular/core';
+import type { Config } from '@/models/config';
+import { ConfigService } from './config.service';
 
-export interface Settings {
-    rowHeight: 'compact' | 'normal' | 'roomy';
-    pageSize: number;
-    nullText: string;
-    vimKeys: boolean;
-    confirmProduction: boolean;
+/** What the app remembers by itself, so things stay the way the user left them. */
+interface Remembered {
     sidebarWidth: number;
     editorHeight: number;
     /** Open sections of the sidebar. A missing one uses its default. */
@@ -18,13 +16,11 @@ export interface Settings {
     exportCreateTable: boolean;
 }
 
+/** Together with what the user wrote into `settings.json`. */
+export type Settings = Remembered & Config;
+
 const KEY = 'sucklessdb.settings';
-const DEFAULTS: Settings = {
-    rowHeight: 'normal',
-    pageSize: 200,
-    nullText: 'NULL',
-    vimKeys: true,
-    confirmProduction: true,
+const DEFAULTS: Remembered = {
     sidebarWidth: 270,
     editorHeight: 180,
     sections: {},
@@ -39,19 +35,20 @@ export const ROW_HEIGHTS: Record<Settings['rowHeight'], number> = { compact: 24,
 
 @Injectable({ providedIn: 'root' })
 export class SettingsService {
-    private readonly state = signal<Settings>(read());
-    public readonly value = this.state.asReadonly();
+    private readonly config = inject(ConfigService).config;
+    private readonly state = signal<Remembered>(read());
+    public readonly value = computed<Settings>(() => ({ ...this.state(), ...this.config() }));
 
     constructor() {
         effect(() => localStorage.setItem(KEY, JSON.stringify(this.state())));
     }
 
-    public update(change: Partial<Settings>) {
+    public update(change: Partial<Remembered>) {
         this.state.update(settings => ({ ...settings, ...change }));
     }
 }
 
-function read(): Settings {
+function read(): Remembered {
     try {
         return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
     } catch {

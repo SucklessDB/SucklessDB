@@ -30,7 +30,7 @@
                         }
                         <span class="truncate">{{ item.command.title }}</span>
                         <span class="ml-auto whitespace-nowrap text-[13px] text-base-content/50">{{ item.command.hint }}</span>
-                        @if (item.command.keys; as keys) {
+                        @for (keys of service.keysOf(item.command); track keys) {
                             <kbd class="kbd kbd-sm flex-none">{{ keys | keys }}</kbd>
                         }
                     </div>

@@ -6,7 +6,6 @@
         [catalog]="tab().database.catalog()"
         [errorAt]="errorAt()"
         [memory]="tab().editorMemory"
-        (remembered)="tab().editorMemory = $event"
         (run)="run($event)"
         (left)="leaveEditor()"
         (focusin)="onEditorEntered()"
@@ -60,7 +59,7 @@
 @if (tab().runningId()) {
     <div class="flex items-center gap-3 p-6 text-base-content/60">
         <span class="loading loading-spinner loading-sm text-primary"></span> Running
-        <button type="button" class="btn btn-sm" (click)="tab().cancel()">Cancel <kbd class="kbd kbd-xs">{{ 'mod+.' | keys }}</kbd></button>
+        <button type="button" class="btn btn-sm" (click)="tab().cancel()">Cancel <kbd class="kbd kbd-xs">{{ 'cancelQuery' | shortcut }}</kbd></button>
     </div>
 } @else if (tab().run(); as run) {
     @if (run.error(); as error) {
@@ -68,6 +67,7 @@
     } @else if (run.columns().length) {
         @for (shown of [run]; track shown) {
             <sdb-data-grid
+                [title]="tab().title()"
                 [data]="shown"
                 [cursor]="shown.cursor"
                 isResult
@@ -86,5 +86,7 @@
         </p>
     }
 } @else {
-    <p class="p-6 text-base-content/60">Press {{ 'mod+Enter' | keys }} to run the query.</p>
+    @if ('runQuery' | shortcut; as keys) {
+        <p class="p-6 text-base-content/60">Press {{ keys }} to run the query.</p>
+    }
 }
