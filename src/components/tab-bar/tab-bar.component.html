@@ -1,4 +1,4 @@
-<div class="flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]" role="tablist">
+<div class="flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]" role="tablist" data-tauri-drag-region>
     @for (tab of database().tabs(); track tab.id) {
         @let active = tab.id === database().activeId();
         <div
@@ -27,7 +27,7 @@
     }
 </div>
 
-<div class="flex flex-none items-center gap-0.5 px-2 text-[13px]">
+<div class="flex flex-none items-center gap-0.5 px-2 text-[13px]" data-tauri-drag-region>
     @if (table(); as tab) {
         @for (view of views; track view) {
             <button

@@ -25,7 +25,7 @@ const DEFAULTS: Settings = {
     nullText: 'NULL',
     vimKeys: true,
     confirmProduction: true,
-    sidebarWidth: 240,
+    sidebarWidth: 270,
     editorHeight: 180,
     sections: {},
     columnWidths: {},

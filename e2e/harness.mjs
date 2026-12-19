@@ -15,8 +15,23 @@ export const SERVERS = {
 /** Stands in for the part of the window that Tauri provides. */
 function tauriShim() {
     window.savedFile = undefined;
+    window.isTauri = true;
+    const callbacks = [];
+    let isFullscreen = false;
+    let onResized;
+    window.setFullscreen = value => {
+        isFullscreen = value;
+        onResized?.({ event: 'tauri://resize', id: 1, payload: { width: 1, height: 1 } });
+    };
     window.__TAURI_INTERNALS__ = {
+        metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main', windowLabel: 'main' } },
+        transformCallback: callback => callbacks.push(callback) - 1,
         async invoke(command, args) {
+            if (command === 'plugin:window|is_fullscreen') return isFullscreen;
+            if (command === 'plugin:event|listen') {
+                if (args.event === 'tauri://resize') onResized = callbacks[args.handler];
+                return 1;
+            }
             if (command === 'plugin:dialog|save') return window.savePath;
             const response = await fetch(`/invoke/${command}`, { method: 'POST', body: JSON.stringify(args ?? {}) });
             const answer = await response.json();

@@ -6,14 +6,17 @@ import { CommandService } from '@/services/command.service';
 @Component({
     selector: 'sdb-page',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    host: { class: 'block h-full overflow-auto' },
+    host: { class: 'flex h-full flex-col' },
     template: `
-        <div class="mx-auto grid max-w-2xl gap-8 px-6 py-10">
-            <header class="flex items-center justify-between">
-                <h1 class="text-lg font-medium">{{ title() }}</h1>
-                <button type="button" class="btn btn-ghost btn-sm" (click)="location.back()">Close <kbd class="kbd kbd-xs">Esc</kbd></button>
-            </header>
-            <ng-content />
+        <div class="h-10 flex-none" data-tauri-drag-region></div>
+        <div class="min-h-0 flex-1 overflow-auto">
+            <div class="mx-auto grid max-w-2xl gap-8 px-6 pb-10">
+                <header class="flex items-center justify-between">
+                    <h1 class="text-lg font-medium">{{ title() }}</h1>
+                    <button type="button" class="btn btn-ghost btn-sm" (click)="location.back()">Close <kbd class="kbd kbd-xs">Esc</kbd></button>
+                </header>
+                <ng-content />
+            </div>
         </div>
     `,
 })

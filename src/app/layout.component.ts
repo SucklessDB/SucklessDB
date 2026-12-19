@@ -7,6 +7,7 @@ import { type Command, CommandService } from '@/services/command.service';
 import { ConnectionsService } from '@/services/connections.service';
 import { ConnectorService } from '@/services/connector.service';
 import { SettingsService } from '@/services/settings.service';
+import { makeRoomForWindowButtons } from '@/services/window-buttons';
 import { WorkspaceService } from '@/services/workspace.service';
 import { ToastComponent } from '@/ui-utils/toast/toast.component';
 import { ToastService } from '@/ui-utils/toast/toast.service';
@@ -27,6 +28,7 @@ export class LayoutComponent {
     private readonly toasts = inject(ToastService);
 
     constructor() {
+        makeRoomForWindowButtons();
         inject(CommandService).provide(() => [...this.places(), ...this.general()]);
         this.connections.load().catch(error => this.toasts.toast('alert-error', messageOf(error)));
     }

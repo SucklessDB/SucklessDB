@@ -5,7 +5,7 @@
         [min]="150"
         [max]="600"
         (resized)="settings.update({ sidebarWidth: $event })"
-        (reset)="settings.update({ sidebarWidth: 240 })"
+        (reset)="settings.update({ sidebarWidth: 270 })"
     />
 </div>
 
@@ -50,6 +50,7 @@
             <p class="m-auto text-base-content/50">Pick a table on the left, or press {{ 'mod+k' | keys }}</p>
         }
     } @else {
+        <div class="h-[46px] flex-none" data-tauri-drag-region></div>
         <p class="m-auto text-base-content/50">Pick a database on the left, or press {{ 'mod+k' | keys }}</p>
     }
 </main>

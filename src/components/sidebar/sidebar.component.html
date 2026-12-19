@@ -1,17 +1,21 @@
 @let connection = config();
-<button
-    type="button"
-    class="flex h-[46px] flex-none items-center gap-2.5 border-b border-base-content/10 px-3.5 text-left hover:bg-base-300"
-    title="Switch connection or database"
-    (click)="commands.paletteOpen.set(true)"
->
-    <sdb-logo />
-    <span class="grid min-w-0 flex-1 leading-tight">
-        <span class="truncate font-medium" [class.text-error]="connection?.isProduction">{{ connection?.name }}</span>
-        <span class="truncate text-[13px] text-base-content/60">{{ databaseName() }}</span>
-    </span>
-    <kbd class="kbd kbd-sm">{{ 'mod+k' | keys }}</kbd>
-</button>
+<div class="flex h-[46px] flex-none border-b border-base-content/10 buttons:pl-[76px]" data-tauri-drag-region>
+    <div class="@container min-w-0 flex-1">
+        <button
+            type="button"
+            class="flex size-full items-center gap-2.5 px-3.5 text-left hover:bg-base-300 buttons:pl-2"
+            title="Switch connection or database"
+            (click)="commands.paletteOpen.set(true)"
+        >
+            <sdb-logo class="@max-[110px]:hidden" />
+            <span class="grid min-w-0 flex-1 leading-tight">
+                <span class="truncate font-medium" [class.text-error]="connection?.isProduction">{{ connection?.name }}</span>
+                <span class="truncate text-[13px] text-base-content/60">{{ databaseName() }}</span>
+            </span>
+            <kbd class="kbd kbd-sm @max-[180px]:hidden">{{ 'mod+k' | keys }}</kbd>
+        </button>
+    </div>
+</div>
 
 <div
     #list

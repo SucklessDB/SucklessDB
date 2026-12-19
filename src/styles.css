@@ -38,6 +38,10 @@
     --noise: 0;
 }
 
+/* While the buttons of the macOS window lie over the page. */
+@custom-variant buttons (:root.window-buttons
+&);
+
 @theme {
     --font-sans: "Plus Jakarta Sans Variable", system-ui, sans-serif;
     --font-mono: "Geist Mono Variable", ui-monospace, Menlo, monospace;
