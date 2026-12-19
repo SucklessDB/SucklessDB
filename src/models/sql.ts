@@ -1,6 +1,9 @@
 /** Tells what a statement does from its first words. */
 
-const READS = /^(select|show|explain|describe|desc|values|table|set|use|with|begin|start|commit|rollback)\b/i;
+// Without `begin` and `start`: nothing can make an open transaction read-only, so opening one is confirmed.
+const READS = /^(select|show|explain|describe|desc|values|table|set|use|with|commit|rollback)\b/i;
+/** Settings of the whole MySQL server and of its accounts. Others end with the session. */
+const SETS_SERVER = /^set\b[\s\S]*\b(global|persist|persist_only|password|default\s+role)\b/i;
 /** What can call a function. */
 const CALLS = /^(select|with|explain|values|table)\b/i;
 /** Where a statement that starts by reading can still hide a write. */
@@ -17,7 +20,7 @@ const LEADING_COMMENTS = /^(?:\s|\(|--.*|#.*|\/\*(?!!)[\s\S]*?\*\/)+/;
 export function writes(sql: string): boolean {
     const bare = withoutLeadingComments(sql);
     if (!bare) return false;
-    if (!READS.test(bare)) return true;
+    if (!READS.test(bare) || SETS_SERVER.test(bare)) return true;
     return MAY_WRITE.test(bare) && WRITES.test(bare.replace(LOCKS, ''));
 }
 
