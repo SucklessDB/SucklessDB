@@ -78,7 +78,7 @@
     }
 
     .form-rows {
-        @apply grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-x-4;
+        @apply grid grid-cols-[6rem_minmax(0,1fr)] content-start items-baseline gap-x-4;
     }
 
     .form-rows > span {
@@ -97,31 +97,6 @@
     .toast .alert-error {
         @apply border-error/40 text-error;
     }
-
-    /* Panels that open between other content instead of covering it. */
-    .unroll {
-        display: grid;
-        grid-template-rows: 1fr;
-        animation: unroll 0.18s ease-out;
-    }
-
-    .unroll > * {
-        overflow: hidden;
-        min-height: 0;
-    }
-
-    @keyframes unroll {
-        from {
-            grid-template-rows: 0fr;
-            opacity: 0;
-        }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-        .unroll {
-            animation: none;
-        }
-    }
 }
 
 /* Outside of the layers, where nothing from daisyUI overrides it. */
@@ -129,7 +104,7 @@
     opacity: 0.35;
 }
 
-.form-rows .select {
+.select-sm {
     font-size: 13px;
     font-weight: 400;
 }

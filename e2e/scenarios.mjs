@@ -126,6 +126,21 @@ export function scenarios(dbType, port) {
         await option(/Wrong/).waitFor({ state: 'detached' });
     });
 
+    test('starts the form over for another connection', async () => {
+        for (const name of ['Local', 'Live']) {
+            const row = option(new RegExp(name));
+            await row.hover();
+            await row.getByRole('button', { name: 'Edit' }).click();
+            await page.getByRole('heading', { name: `Edit ${name}` }).waitFor();
+            assert.equal(await page.getByLabel('Name', { exact: true }).inputValue(), name);
+        }
+        assert.ok(await page.getByLabel('Production').isChecked());
+        await button('Test').click();
+        await page.getByRole('status').getByText('Connected to').waitFor();
+        await key('Escape');
+        await page.locator('connection-form').waitFor({ state: 'detached' });
+    });
+
     test('opens no database by itself and lists them all', async () => {
         await option(/Local/).click();
         await option(shop).waitFor();

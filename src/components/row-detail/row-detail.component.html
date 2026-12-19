@@ -1,52 +1,50 @@
-<div class="unroll">
-    <div class="grid gap-4 bg-base-200 p-4 text-[13px]">
-        <div class="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-x-4 gap-y-3">
-            @for (field of fields(); track $index) {
-                <label class="grid min-w-0 content-start gap-1">
-                    <span class="text-base-content/60">{{ field.name }}</span>
-                    @if (field.choices.length) {
-                        <select
-                            #select
-                            class="select select-sm w-full font-mono text-[13px]"
-                            [class.select-warning]="field.changed"
-                            (change)="commit(select, $index)"
-                        >
-                            @if (field.value === null) {
-                                <option value="" selected>{{ settings.value().nullText }}</option>
-                            }
-                            @for (choice of field.choices; track choice) {
-                                <option [value]="choice" [selected]="choice === field.value">{{ choice }}</option>
-                            }
-                        </select>
-                    } @else {
-                        <textarea
-                            #text
-                            class="textarea textarea-sm min-h-8 w-full resize-none py-1 font-mono text-[13px] read-only:border-base-content/10"
-                            spellcheck="false"
-                            [class.textarea-warning]="field.changed"
-                            [rows]="rows(field.value)"
-                            [value]="field.value ?? ''"
-                            [placeholder]="field.unset ? 'default' : field.value === null ? settings.value().nullText : ''"
-                            [readOnly]="!!field.readOnly"
-                            [title]="field.readOnly ?? ''"
-                            (change)="commit(text, $index)"
-                        ></textarea>
-                    }
-                    @if (field.link; as link) {
-                        <button type="button" class="link truncate text-left text-info link-hover" (click)="followed.emit(link)">
-                            {{ link.label }}
-                        </button>
-                    }
-                </label>
-            }
-        </div>
-        @if (incoming().length) {
-            <div class="flex flex-wrap gap-x-5 gap-y-1 text-base-content/60">
-                <span>Find this row in</span>
-                @for (link of incoming(); track $index) {
-                    <button type="button" class="link text-info link-hover" (click)="followed.emit(link)">{{ link.label }}</button>
+<div class="grid gap-4 bg-base-200 p-4 text-[13px]">
+    <div class="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-x-4 gap-y-3">
+        @for (field of fields(); track $index) {
+            <label class="grid min-w-0 content-start gap-1">
+                <span class="text-base-content/60">{{ field.name }}</span>
+                @if (field.choices.length) {
+                    <select
+                        #select
+                        class="select select-sm w-full font-mono text-[13px]"
+                        [class.select-warning]="field.changed"
+                        (change)="commit(select, $index)"
+                    >
+                        @if (field.value === null) {
+                            <option value="" selected>{{ settings.value().nullText }}</option>
+                        }
+                        @for (choice of field.choices; track choice) {
+                            <option [value]="choice" [selected]="choice === field.value">{{ choice }}</option>
+                        }
+                    </select>
+                } @else {
+                    <textarea
+                        #text
+                        class="textarea textarea-sm min-h-8 w-full resize-none py-1 font-mono text-[13px] read-only:border-base-content/10"
+                        spellcheck="false"
+                        [class.textarea-warning]="field.changed"
+                        [rows]="rows(field.value)"
+                        [value]="field.value ?? ''"
+                        [placeholder]="field.unset ? 'default' : field.value === null ? settings.value().nullText : ''"
+                        [readOnly]="!!field.readOnly"
+                        [title]="field.readOnly ?? ''"
+                        (change)="commit(text, $index)"
+                    ></textarea>
                 }
-            </div>
+                @if (field.link; as link) {
+                    <button type="button" class="link truncate text-left text-info link-hover" (click)="followed.emit(link)">
+                        {{ link.label }}
+                    </button>
+                }
+            </label>
         }
     </div>
+    @if (incoming().length) {
+        <div class="flex flex-wrap gap-x-5 gap-y-1 text-base-content/60">
+            <span>Find this row in</span>
+            @for (link of incoming(); track $index) {
+                <button type="button" class="link text-info link-hover" (click)="followed.emit(link)">{{ link.label }}</button>
+            }
+        </div>
+    }
 </div>

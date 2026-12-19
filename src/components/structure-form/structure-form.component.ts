@@ -29,7 +29,7 @@ const PREVIEW_DELAY = 120;
     templateUrl: './structure-form.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush,
     imports: [AutofocusDirective, CheckboxComponent, ConfirmSqlComponent, FormsModule],
-    host: { class: 'unroll font-sans' },
+    host: { class: 'block font-sans' },
 })
 export class StructureFormComponent {
     private readonly toasts = inject(ToastService);

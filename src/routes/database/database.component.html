@@ -13,24 +13,22 @@
     @if (database(); as database) {
         <sdb-tab-bar [database]="database" />
         @if (database.panel(); as panel) {
-            <section class="unroll max-h-[65%] flex-none overflow-y-auto border-b border-base-content/10 bg-base-200">
-                <div>
-                    @if (panel === 'review') {
-                        <sdb-review-panel [database]="database" />
-                    } @else if (panel === 'drop') {
-                        @if (database.dropping(); as object) {
-                            <sdb-drop-panel [database]="database" [object]="object" />
-                        }
-                    } @else if (panel === 'copy') {
-                        @if (copied(); as tab) {
-                            <sdb-copy-panel [database]="database" [tab]="tab" />
-                        }
-                    } @else if (panel === 'export') {
-                        @if (exported(); as tab) {
-                            <sdb-export-panel [database]="database" [tab]="tab" />
-                        }
+            <section class="max-h-[65%] flex-none overflow-y-auto border-b border-base-content/10 bg-base-200">
+                @if (panel === 'review') {
+                    <sdb-review-panel [database]="database" />
+                } @else if (panel === 'drop') {
+                    @if (database.dropping(); as object) {
+                        <sdb-drop-panel [database]="database" [object]="object" />
                     }
-                </div>
+                } @else if (panel === 'copy') {
+                    @if (copied(); as tab) {
+                        <sdb-copy-panel [database]="database" [tab]="tab" />
+                    }
+                } @else if (panel === 'export') {
+                    @if (exported(); as tab) {
+                        <sdb-export-panel [database]="database" [tab]="tab" />
+                    }
+                }
             </section>
         }
         @for (tab of shown(); track tab.id) {

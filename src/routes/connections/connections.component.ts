@@ -23,7 +23,7 @@ import { FocusService } from '@/services/focus.service';
 import { WorkspaceService } from '@/services/workspace.service';
 import { AutofocusDirective } from '@/ui-utils/autofocus/autofocus.directive';
 
-/** What is unrolled under the selected row. */
+/** The form above the list, or the question under the selected row. */
 type Unrolled = 'form' | 'delete';
 
 const NEW = 'new';
@@ -33,7 +33,7 @@ const NEW = 'new';
     templateUrl: './connections.component.html',
     imports: [AutofocusDirective, ConnectionFormComponent, FormsModule, LogoComponent, StatusBarComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
-    host: { class: 'grid h-full grid-rows-[46px_minmax(0,1fr)_32px]' },
+    host: { class: 'flex h-full flex-col' },
 })
 export class ConnectionsComponent {
     protected readonly service = inject(ConnectionsService);
@@ -51,6 +51,10 @@ export class ConnectionsComponent {
         () => this.service.selectedId() ?? this.service.connections()[0]?.id ?? NEW,
     );
     protected readonly selected = computed(() => this.service.connections().find(c => c.id === this.selectedId()));
+    /** One item, so the form starts over for another connection. */
+    protected readonly edited = computed(() =>
+        this.unrolled() === 'form' ? [{ id: this.selectedId(), connection: this.selected() }] : [],
+    );
     protected readonly onEntered = this.focus.register(
         'main',
         () => this.list().nativeElement.focus(),
@@ -142,7 +146,7 @@ export class ConnectionsComponent {
     }
 
     protected onKeydown(event: KeyboardEvent) {
-        // The form inside of the list has its own keys.
+        // Buttons inside of the list have their own keys.
         if (event.target !== event.currentTarget) return;
         const direction = this.commands.direction(event);
         if (direction?.rows) this.move(direction.rows);
